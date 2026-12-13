@@ -65,7 +65,7 @@ struct FirstRunSetupView: View {
 
                 #if os(iOS)
                 Section("Apple Health") {
-                    Text("Read workouts from Apple Health to track your weekly Movement.")
+                    Text("Read workouts from Apple Health to track your weekly Movement. If you skip or deny access, you can still use manual ticks.")
                     if appleHealth.isAvailable {
                         Button(
                             appleHealth.hasRequestedAccess ? "Apple Health Connected" : "Connect Apple Health",
