@@ -18,11 +18,14 @@ public struct RhythmRoot: View {
         switch store {
         case .success(let store):
             JournalNavigation(store: store)
-        case .failure:
+        case .failure(let error):
             ContentUnavailableView(
-                "Journal unavailable",
-                systemImage: "book.closed",
-                description: Text("Rhythm couldn’t open its local data. Reopen the app to try again.")
+                error is HealthStoreMigrationError ? "Migration paused" : "Journal unavailable",
+                systemImage: error is HealthStoreMigrationError ? "exclamationmark.triangle" : "book.closed",
+                description: Text(
+                    (error as? HealthStoreMigrationError)?.localizedDescription
+                        ?? "Rhythm couldn’t open its local data. Reopen the app to try again."
+                )
             )
         }
     }
@@ -74,10 +77,42 @@ public struct RhythmRoot: View {
             : Bundle.main.object(forInfoDictionaryKey: "RhythmCloudKitContainer") as? String
         #endif
 
+        #if os(macOS)
+        var migrationExportDirectory: URL?
+        var accessedBackupFolder = false
+        if let bookmark = UserDefaults.standard.data(forKey: "healthTracker.backup.bookmark") {
+            var stale = false
+            if let folder = try? URL(
+                resolvingBookmarkData: bookmark,
+                options: [.withSecurityScope, .withoutUI],
+                relativeTo: nil,
+                bookmarkDataIsStale: &stale
+            ), !stale {
+                accessedBackupFolder = folder.startAccessingSecurityScopedResource()
+                if FileManager.default.isWritableFile(atPath: folder.path) {
+                    migrationExportDirectory = folder
+                } else if accessedBackupFolder {
+                    folder.stopAccessingSecurityScopedResource()
+                    accessedBackupFolder = false
+                }
+            }
+        }
+        defer {
+            if accessedBackupFolder, let folder = migrationExportDirectory {
+                folder.stopAccessingSecurityScopedResource()
+            }
+        }
+        return try HealthStore(
+            databaseURL: databaseURL,
+            cloudKitContainer: container,
+            migrationExportDirectory: migrationExportDirectory
+        )
+        #else
         return try HealthStore(
             databaseURL: databaseURL,
             cloudKitContainer: container
         )
+        #endif
     }
 }
 
@@ -116,13 +151,13 @@ private struct JournalNavigation: View {
             }
             #if os(macOS)
             .sheet(isPresented: setupPresented) {
-                FirstRunSetupView { setupCompleted = true }
+                FirstRunSetupView(store: store) { setupCompleted = true }
             }
             .modifier(MacHealthDataLifecycle(store: store))
             #endif
             #if os(iOS)
             .fullScreenCover(isPresented: setupPresented) {
-                FirstRunSetupView { setupCompleted = true }
+                FirstRunSetupView(store: store) { setupCompleted = true }
             }
             .sheet(isPresented: $settingsPresented) {
                 NavigationStack {
@@ -149,21 +184,6 @@ private struct JournalNavigation: View {
         TabView(selection: $tab) {
             Tab("Today", systemImage: "book.closed", value: .today) {
                 today
-                    .safeAreaInset(edge: .bottom, alignment: .trailing) {
-                        Button {
-                            isLogging = true
-                        } label: {
-                            Label("Log", systemImage: "plus")
-                                .font(.headline)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .accessibilityIdentifier("log-intake")
-                        .padding(.trailing, 22)
-                        .padding(.bottom, 6)
-                    }
             }
             Tab("Review", systemImage: "text.book.closed", value: .reviews) {
                 page(.reviews)
@@ -229,10 +249,8 @@ private struct JournalNavigation: View {
             TodayHeader()
             #endif
             TimelineView(.everyMinute) { context in
-                VStack(alignment: .leading, spacing: 22) {
-                    if let day = Calendar.current.dateInterval(of: .day, for: context.date) {
-                        IntakeTimeline(store: store, day: day)
-                    }
+                TodayView(store: store, date: context.date) {
+                    isLogging = true
                 }
             }
         }

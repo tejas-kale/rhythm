@@ -14,14 +14,12 @@ private func withFastingStore(
     try example(store, calendar, today)
 }
 
-@Test func overnightFastBelongsToTheDayItEndsAndIgnoresPlainCoffee() throws {
+@Test func overnightFastBelongsToTheDayItEnds() throws {
     try withFastingStore { store, calendar, today in
         let yesterday = try #require(calendar.date(byAdding: .day, value: -1, to: today))
         let dinner = yesterday.addingTimeInterval(19 * 3_600)
-        let coffee = today.addingTimeInterval(6 * 3_600)
         let breakfast = today.addingTimeInterval(9 * 3_600)
         try store.saveIntake(Intake(occurredAt: dinner))
-        try store.saveIntake(Intake(kind: .beverage, occurredAt: coffee, label: "Black coffee", breaksFast: false))
         try store.saveIntake(Intake(occurredAt: breakfast))
 
         #expect(try store.fastingWindow(on: yesterday, asOf: breakfast, calendar: calendar) == nil)

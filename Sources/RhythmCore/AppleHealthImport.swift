@@ -78,31 +78,3 @@ extension HealthStore {
         case invalidSample
     }
 }
-
-extension DatabaseMigrator {
-    mutating func registerAppleHealthMigration() {
-        registerMigration("createAppleHealthImport") { db in
-            try db.execute(sql: """
-                CREATE TABLE "stateOfMind" (
-                    "id" TEXT PRIMARY KEY NOT NULL ON CONFLICT REPLACE DEFAULT (uuid()),
-                    "timestamp" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    "kind" INTEGER NOT NULL DEFAULT 0,
-                    "valence" REAL NOT NULL DEFAULT 0,
-                    "classification" INTEGER NOT NULL DEFAULT 0,
-                    "labelValues" TEXT NOT NULL DEFAULT '',
-                    "associationValues" TEXT NOT NULL DEFAULT '',
-                    "sourceValue" TEXT NOT NULL DEFAULT 'healthkit',
-                    "hkUUID" TEXT NOT NULL DEFAULT ''
-                ) STRICT;
-                CREATE INDEX "stateOfMind_timestamp" ON "stateOfMind" ("timestamp");
-                CREATE INDEX "stateOfMind_hkUUID" ON "stateOfMind" ("hkUUID");
-
-                CREATE TABLE "appleHealthImportProgress" (
-                    "kind" TEXT PRIMARY KEY NOT NULL,
-                    "startDate" TEXT NOT NULL,
-                    "anchorData" BLOB NOT NULL
-                ) STRICT;
-                """)
-        }
-    }
-}

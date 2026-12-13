@@ -26,14 +26,32 @@ public actor HealthDataExporter {
         at date: Date = .now,
         calendar: Calendar = .current
     ) throws -> HealthDataExportArtifact {
+        let stem = "rhythm-" + calendar.civilDayKey(for: date)
+        return try Self.prepareSnapshot(from: store.database, stem: stem)
+    }
+
+    static func exportSnapshot(
+        from database: any DatabaseWriter,
+        to destination: URL
+    ) throws {
+        let stem = destination.deletingPathExtension().lastPathComponent
+        let artifact = try prepareSnapshot(from: database, stem: stem)
+        defer { try? artifact.discard() }
+        let folder = destination.deletingLastPathComponent()
+        try replaceAtomically(destination, with: artifact.url, stagingIn: folder)
+    }
+
+    private static func prepareSnapshot(
+        from database: any DatabaseWriter,
+        stem: String
+    ) throws -> HealthDataExportArtifact {
         let files = FileManager.default
         let workspace = files.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        let stem = "rhythm-" + calendar.civilDayKey(for: date)
         let sqlite = workspace.appending(path: stem + ".sqlite")
         try files.createDirectory(at: workspace, withIntermediateDirectories: false)
         do {
             try Task.checkCancellation()
-            try store.database.writeWithoutTransaction { db in
+            try database.writeWithoutTransaction { db in
                 try db.execute(sql: "VACUUM INTO ?", arguments: [sqlite.path])
             }
 
@@ -95,7 +113,9 @@ public actor HealthDataExporter {
     }
 
     private static func cleanSnapshot(_ db: Database) throws {
-        let schemaVersion = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM grdb_migrations") ?? 0
+        let schemaVersion = try db.tableExists("grdb_migrations")
+            ? (try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM grdb_migrations") ?? 0)
+            : 0
         let tables = try String.fetchAll(db, sql: """
             SELECT name FROM sqlite_schema WHERE type = 'table'
             AND (name GLOB 'sqlitedata_icloud_*' OR name IN ('appleHealthImportProgress', 'grdb_migrations'))

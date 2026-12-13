@@ -10,7 +10,7 @@ import Testing
     try await store.database.write { db in
         try db.execute(sql: "CREATE TABLE sqlitedata_icloud_test (id INTEGER PRIMARY KEY)")
     }
-    let logged = Intake(label: "Dal and greens")
+    let logged = Intake(note: "Dal and greens")
     try store.saveIntake(logged)
 
     let export = try await HealthDataExporter(store: store).prepare()
@@ -19,13 +19,13 @@ import Testing
     defer { try? queue.close() }
     let snapshot = try await queue.read { db in
         try (
-            label: String.fetchOne(db, sql: "SELECT label FROM intakes"),
+            note: String.fetchOne(db, sql: "SELECT note FROM intakes"),
             syncTable: db.tableExists("sqlitedata_icloud_test"),
             anchors: db.tableExists("appleHealthImportProgress"),
             integrity: String.fetchOne(db, sql: "PRAGMA integrity_check")
         )
     }
-    #expect(snapshot.label == "Dal and greens")
+    #expect(snapshot.note == "Dal and greens")
     #expect(!snapshot.syncTable)
     #expect(!snapshot.anchors)
     #expect(snapshot.integrity == "ok")
@@ -67,12 +67,12 @@ import Testing
     let unchanged = try await exporter.backUp(to: folder, previousFingerprint: result.fingerprint, at: date, calendar: utc)
     #expect(unchanged == nil)
 
-    try store.saveIntake(Intake(label: "Fresh entry"))
+    try store.saveIntake(Intake(note: "Fresh entry"))
     let changed = try await exporter.backUp(to: folder, previousFingerprint: result.fingerprint, at: date, calendar: utc)
     #expect(changed?.url == result.url)
     #expect(changed?.fingerprint != result.fingerprint)
     let saved = try DatabaseQueue(path: result.url.path)
     defer { try? saved.close() }
-    let label = try await saved.read { try String.fetchOne($0, sql: "SELECT label FROM intakes") }
-    #expect(label == "Fresh entry")
+    let note = try await saved.read { try String.fetchOne($0, sql: "SELECT note FROM intakes") }
+    #expect(note == "Fresh entry")
 }

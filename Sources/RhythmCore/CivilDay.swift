@@ -1,7 +1,7 @@
 import Foundation
 
 extension Calendar {
-    func civilDayKey(for date: Date) -> String {
+    public func civilDayKey(for date: Date) -> String {
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = timeZone
         let dateParts = gregorian.dateComponents([.year, .month, .day], from: date)

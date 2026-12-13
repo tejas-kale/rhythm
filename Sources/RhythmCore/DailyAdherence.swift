@@ -59,15 +59,11 @@ extension HealthStore {
         previousIntakes: [Intake],
         asOf: Date
     ) -> FastingWindow? {
-        guard let last = previousIntakes.last(where: isCaloric) else { return nil }
-        if let first = intakes.first(where: isCaloric) {
+        guard let last = previousIntakes.last else { return nil }
+        if let first = intakes.first {
             return FastingWindow(day: day.start, startedAt: last.occurredAt, endedAt: first.occurredAt, isManual: false)
         }
         guard day.start <= asOf, asOf < day.end else { return nil }
         return FastingWindow(day: day.start, startedAt: last.occurredAt, endedAt: nil, isManual: false)
-    }
-
-    private static func isCaloric(_ intake: Intake) -> Bool {
-        intake.kind != .beverage || intake.liquidSugar || intake.breaksFast
     }
 }

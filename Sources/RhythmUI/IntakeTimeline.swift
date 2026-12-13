@@ -57,12 +57,15 @@ struct IntakeTimeline: View {
 
     private func intakeRow(_ intake: Intake) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: intake.kind.icon)
-                .foregroundStyle(.secondary)
-                .frame(width: 24)
-                .accessibilityHidden(true)
-            Text(intake.title)
-                .font(.subheadline.weight(.semibold))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(intake.portionRating.title)
+                    .font(.subheadline.weight(.semibold))
+                if let note = intake.note, !note.isEmpty {
+                    Text(note)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
             Spacer()
             Text(intake.occurredAt, format: .dateTime.hour().minute())
                 .font(.caption)
