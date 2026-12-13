@@ -125,6 +125,7 @@ private struct JournalNavigation: View {
     @State private var tab: JournalDestination = .today
     #if os(iOS)
     @Environment(\.scenePhase) private var scenePhase
+    @State private var nudges = NudgeCoordinator.shared
     @State private var settingsPresented = false
     #endif
     #if os(macOS)
@@ -156,7 +157,7 @@ private struct JournalNavigation: View {
             .modifier(MacHealthDataLifecycle(store: store))
             #endif
             #if os(iOS)
-            .fullScreenCover(isPresented: setupPresented) {
+            .fullScreenCover(isPresented: setupPresented, onDismiss: routePendingNudge) {
                 FirstRunSetupView(store: store) { setupCompleted = true }
             }
             .sheet(isPresented: $settingsPresented) {
@@ -171,8 +172,14 @@ private struct JournalNavigation: View {
                         }
                 }
             }
+            .task { await nudges.observeJournal(store) }
+            .onChange(of: nudges.shouldOpenLogEating, initial: true) { _, _ in routePendingNudge() }
+            .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+                nudges.refresh()
+            }
             .onChange(of: scenePhase, initial: true) { _, phase in
                 guard phase == .active else { return }
+                nudges.refresh()
                 AppleHealthAccess.shared.configure(store: store)
                 Task { await AppleHealthAccess.shared.refresh() }
             }
@@ -272,6 +279,15 @@ private struct JournalNavigation: View {
             }
         }
     }
+
+    #if os(iOS)
+    private func routePendingNudge() {
+        guard !setupPresented.wrappedValue, nudges.shouldOpenLogEating else { return }
+        nudges.shouldOpenLogEating = false
+        tab = .today
+        isLogging = true
+    }
+    #endif
 }
 
 private struct TodayHeader: View {

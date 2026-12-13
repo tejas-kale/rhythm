@@ -1,6 +1,9 @@
 import Foundation
 import RhythmCore
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 #if os(macOS)
 struct MacSettingsView: View {
@@ -31,6 +34,12 @@ struct RhythmSettingsView: View {
                 }
                 .accessibilityIdentifier("settings-apple-health")
                 NavigationLink {
+                    EveningReminderSettingsView()
+                } label: {
+                    Label("Evening reminder", systemImage: "bell")
+                }
+                .accessibilityIdentifier("settings-reminder")
+                NavigationLink {
                     DataBackupSettingsView(store: store)
                 } label: {
                     Label("Data & Backup", systemImage: "externaldrive")
@@ -40,6 +49,75 @@ struct RhythmSettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
+    }
+}
+
+private struct EveningReminderSettingsView: View {
+    @Environment(\.calendar) private var calendar
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var nudges = NudgeCoordinator.shared
+    @State private var authorizationError = false
+
+    var body: some View {
+        Form {
+            switch nudges.authorization {
+            case .notDetermined:
+                Section {
+                    Button("Allow Notifications") {
+                        Task {
+                            do { try await nudges.requestAuthorization() }
+                            catch { authorizationError = true }
+                        }
+                    }
+                    .accessibilityIdentifier("allow-reminder-notifications")
+                }
+            case .denied:
+                Section {
+                    Text("Notifications are turned off in iPhone Settings.")
+                        .foregroundStyle(.secondary)
+                    Button("Open iPhone Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        }
+                    }
+                }
+            default:
+                EmptyView()
+            }
+
+            Section {
+                Toggle("Evening reminder", isOn: Binding(
+                    get: { nudges.preferences.isEnabled },
+                    set: { nudges.setEnabled($0) }
+                ))
+                .accessibilityIdentifier("evening-reminder-toggle")
+
+                if nudges.preferences.isEnabled {
+                    DatePicker(
+                        "Time",
+                        selection: Binding(
+                            get: { nudges.preferences.time.date(on: Date(), calendar: calendar) ?? Date() },
+                            set: { nudges.setTime(NudgeClockTime($0, calendar: calendar)) }
+                        ),
+                        displayedComponents: .hourAndMinute
+                    )
+                    .accessibilityIdentifier("evening-reminder-time")
+                }
+            } footer: {
+                Text("Sends one reminder at this time if you haven’t logged an Intake that day.")
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Evening reminder")
+        .task(id: scenePhase) {
+            if scenePhase == .active {
+                await nudges.refreshAuthorization()
+            }
+        }
+        .alert("Notifications couldn’t be enabled", isPresented: $authorizationError) {
+            Button("OK", role: .cancel) {}
+        }
     }
 }
 
