@@ -115,9 +115,14 @@ extension HealthStore {
         ValueObservation.tracking { try Self.fetchUrges(in: interval, db: $0) }.values(in: database)
     }
 
-    static func fetchUrges(in interval: DateInterval, db: Database) throws -> [Urge] {
-        try Urge
-            .where { $0.occurredAt >= interval.start && $0.occurredAt < interval.end }
+    static func fetchUrges(
+        in interval: DateInterval,
+        through cutoff: Date? = nil,
+        db: Database
+    ) throws -> [Urge] {
+        let end = min(interval.end, cutoff ?? interval.end)
+        return try Urge
+            .where { $0.occurredAt >= interval.start && $0.occurredAt < interval.end && $0.occurredAt <= end }
             .order { ($0.occurredAt, $0.id) }
             .fetchAll(db)
     }

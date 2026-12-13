@@ -111,19 +111,18 @@ struct FirstRunSetupView: View {
 
     private func saveAndFinish() {
         let now = Date()
-        let targets = Targets(
-            effectiveFromDay: Calendar.current.civilDayKey(for: now),
-            minIntakesPerDay: minIntakes,
-            maxIntakesPerDay: maxIntakes,
-            fastingPassHours: fastingPassHours,
-            fastingStretchHours: fastingStretchHours,
-            weeklyHomeWorkouts: weeklyHomeWorkouts,
-            weeklyBriskWalks: weeklyBriskWalks,
-            portionRule: portionRule.trimmingCharacters(in: .whitespacesAndNewlines),
-            createdAt: now
-        )
         do {
-            try store.saveTargets(targets)
+            try store.updateTargets(
+                minIntakesPerDay: minIntakes,
+                maxIntakesPerDay: maxIntakes,
+                fastingPassHours: fastingPassHours,
+                fastingStretchHours: fastingStretchHours,
+                weeklyHomeWorkouts: weeklyHomeWorkouts,
+                weeklyBriskWalks: weeklyBriskWalks,
+                portionRule: portionRule,
+                effectiveFrom: now,
+                createdAt: now
+            )
             finish()
         } catch {
             self.error = "Your Targets couldn’t be saved. Try again."

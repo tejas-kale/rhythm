@@ -278,12 +278,14 @@ private struct JournalNavigation: View {
     }
 
     private func page(_ destination: JournalDestination) -> some View {
-        JournalPage {
-            JournalHeading(title: destination.heading)
-                .accessibilityIdentifier(destination.rawValue + "-heading")
-            if destination == .reviews {
-                TimelineView(.everyMinute) { context in
-                    WeeklyReviewsView(store: store, date: context.date)
+        NavigationStack {
+            JournalPage {
+                JournalHeading(title: destination.heading)
+                    .accessibilityIdentifier(destination.rawValue + "-heading")
+                if destination == .reviews {
+                    TimelineView(.everyMinute) { context in
+                        WeeklyReviewsView(store: store, date: context.date)
+                    }
                 }
             }
         }
