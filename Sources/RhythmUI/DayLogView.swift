@@ -60,7 +60,8 @@ struct DayLogView: View {
                 IntakeTimeline(
                     store: store,
                     day: dayInterval,
-                    emptyMessage: isToday ? "No Intake logged today." : "No Intake logged on this day."
+                    title: isToday ? "Today’s Log" : "Day’s Log",
+                    emptyMessage: isToday ? "Nothing logged today." : "Nothing logged on this day."
                 )
             }
         }
