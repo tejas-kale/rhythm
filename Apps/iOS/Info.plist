@@ -18,8 +18,6 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
-	<key>NSCameraUsageDescription</key>
-	<string>Take a photo of a Meal to add it to your journal.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Read activity, body measurements and State of Mind from Apple Health to show them in your journal.</string>
 	<key>NSHealthUpdateUsageDescription</key>

@@ -110,8 +110,8 @@ private struct JournalNavigation: View {
     var body: some View {
         navigation
             .sheet(isPresented: $isLogging) {
-                IntakeComposer(store: store) { capture in
-                    try await IntakeComposer.analyze(capture, store: store)
+                NavigationStack {
+                    ManualIntakeView(store: store)
                 }
             }
             .task {
@@ -135,8 +135,6 @@ private struct JournalNavigation: View {
             .sheet(isPresented: setupPresented) {
                 FirstRunSetupView(store: store) { setupCompleted = true }
             }
-            .modifier(WeeklyReviewRegenerationMonitor(store: store))
-            .modifier(MacIntakeEnrichmentMonitor(store: store))
             .modifier(MacHealthDataLifecycle(store: store))
             #endif
             #if os(iOS)
@@ -408,3 +406,27 @@ private enum JournalDestination: String, CaseIterable, Identifiable {
         }
     }
 }
+
+#if os(macOS)
+private struct MacJournalSidebarStatus: View {
+    let store: HealthStore
+    let syncFailed: Bool
+
+    var body: some View {
+        Text(syncStatus)
+            .accessibilityIdentifier("sidebar-sync-status")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.bar)
+    }
+
+    private var syncStatus: String {
+        if store.cloudKitSetupFailed || syncFailed { return "iCloud unavailable" }
+        guard let engine = store.syncEngine else { return "Local journal" }
+        if engine.isSynchronizing { return "Syncing with iCloud…" }
+        return engine.isRunning ? "iCloud sync enabled" : "Starting iCloud sync…"
+    }
+}
+#endif

@@ -23,8 +23,6 @@ final class SettingsUITests: XCTestCase {
         app.buttons["setup-next"].tap()
 
         XCTAssertTrue(app.descendants(matching: .any)["setup-program-start"].firstMatch.waitForExistence(timeout: 8))
-        app.buttons["setup-next"].tap()
-        XCTAssertTrue(app.buttons["setup-model-settings"].waitForExistence(timeout: 8))
         app.buttons["setup-finish"].tap()
 
         let settings = app.buttons["open-settings"]
@@ -40,7 +38,7 @@ final class SettingsUITests: XCTestCase {
     }
 
     @MainActor
-    func testNudgesAndLocalModelSettingsAreReachable() {
+    func testNudgesSettingsAreReachable() {
         let app = XCUIApplication()
         app.launchEnvironment["RHYTHM_TEST_STORE"] = UUID().uuidString
         app.launchEnvironment["RHYTHM_SKIP_SETUP"] = "1"
@@ -61,13 +59,6 @@ final class SettingsUITests: XCTestCase {
         assertSwitch(nudge, is: original == "1" ? "0" : "1")
         switchControl.tap()
         assertSwitch(nudge, is: original)
-
-        app.navigationBars["Nudges"].buttons.firstMatch.tap()
-        app.buttons["settings-mlx-models"].tap()
-        XCTAssertTrue(app.staticTexts["Local inference requires a physical device."].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.staticTexts["Model repository"].exists)
-        app.buttons["Advanced"].tap()
-        XCTAssertTrue(app.buttons["Change Repository…"].waitForExistence(timeout: 5))
     }
 
     @MainActor

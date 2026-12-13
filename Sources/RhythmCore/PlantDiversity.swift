@@ -71,7 +71,7 @@ extension HealthStore {
         let day = calendar.dateInterval(of: .day, for: date) ?? DateInterval(start: date, duration: 0)
         let fermentedServingToday = try #sql("""
             SELECT EXISTS(
-                SELECT 1 FROM "effectiveIntakes"
+                SELECT 1 FROM "intakes"
                 WHERE "fermentedServing" = 1 AND "occurredAt" >= \(day.start) AND "occurredAt" < \(day.end)
             )
             """, as: Bool.self)
@@ -93,7 +93,7 @@ extension HealthStore {
         try #sql("""
             WITH item_ids AS (
                 SELECT plant_species_source_id(ingredient.value) AS id, ingredient.value AS name, intake.occurredAt
-                FROM effectiveIntakes AS intake
+                FROM intakes AS intake
                 JOIN json_each(intake.plantSpecies) AS ingredient ON ingredient.type = 'text'
                 WHERE intake.occurredAt >= \(interval.start) AND intake.occurredAt < \(interval.end)
             )

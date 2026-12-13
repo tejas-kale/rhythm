@@ -17,9 +17,6 @@ struct MacSettingsView: View {
             Tab("Measurements", systemImage: "ruler") {
                 MeasurementSettingsDestination(store: store)
             }
-            Tab("Model", systemImage: "cpu") {
-                ModelSettingsView()
-            }
             Tab("Data & Backup", systemImage: "externaldrive") {
                 DataBackupSettingsView(store: store)
             }
@@ -70,12 +67,6 @@ struct RhythmSettingsView: View {
                 }
                 .accessibilityIdentifier("settings-nudges")
                 #endif
-                NavigationLink {
-                    ModelSettingsView()
-                } label: {
-                    Label("On-Device Model", systemImage: "cpu")
-                }
-                .accessibilityIdentifier("settings-mlx-models")
                 NavigationLink {
                     DataBackupSettingsView(store: store)
                 } label: {

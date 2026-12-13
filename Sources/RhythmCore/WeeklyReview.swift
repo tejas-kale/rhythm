@@ -107,62 +107,6 @@ extension HealthStore {
         ValueObservation.tracking(Self.fetchWeeklyReviews).values(in: database)
     }
 
-    public func pendingWeeklyReviewRegenerations() throws -> [WeeklyReview] {
-        try database.read(Self.fetchPendingWeeklyReviews)
-    }
-
-    public func pendingWeeklyReviewRegenerationUpdates() -> AsyncValueObservation<[WeeklyReview]> {
-        ValueObservation.tracking(Self.fetchPendingWeeklyReviews).values(in: database)
-    }
-
-    public func requestWeeklyReviewRegeneration(for week: WeeklyReviewWeek, at date: Date = .now) throws {
-        try database.write { db in
-            guard let review = try Self.fetchWeeklyReview(for: week, in: db),
-                  review.origin == .iPhone, review.regenerationRequestedAt == nil else { return }
-            try WeeklyReview.find(review.id).update { $0.regenerationRequestedAt = #bind(date) }.execute(db)
-        }
-    }
-
-    public func generateWeeklyReview(
-        for week: WeeklyReviewWeek,
-        using engine: any HealthInferenceEngine,
-        origin: WeeklyReviewOrigin,
-        modelRepository: String,
-        asOf date: Date = .now,
-        calendar: Calendar = .current
-    ) async throws -> WeeklyReview {
-        guard week.interval.duration > 0, week.end <= date else { throw ReviewError.weekInProgress }
-
-        if let existing = try weeklyReview(for: week), origin == .iPhone || existing.origin == .mac {
-            return existing
-        }
-
-        let request = try weeklyReviewRequest(for: week, calendar: calendar)
-        let content = try await engine.generateWeeklyReview(request)
-        try Task.checkCancellation()
-        guard !content.headline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw HealthInferenceFailure.invalidResponse
-        }
-        let review = WeeklyReview(
-            id: week.id(for: origin), weekKey: week.key, weekStart: week.start, weekEnd: week.end,
-            generatedAt: date, originValue: origin.rawValue, modelRepository: modelRepository,
-            headline: content.headline,
-            highlightsJSON: String(decoding: try JSONEncoder().encode(content.highlights), as: UTF8.self),
-            slipReflection: content.slipReflection,
-            nextWeekFocus: content.nextWeekFocus,
-            phaseReadinessNote: content.phaseReadinessNote,
-            regenerationRequestedAt: nil
-        )
-        return try await database.write { db in
-            if let existing = try Self.fetchWeeklyReview(for: week, in: db),
-               origin == .iPhone || existing.origin == .mac {
-                return existing
-            }
-            try WeeklyReview.insert { review }.execute(db)
-            return review
-        }
-    }
-
     static func fetchWeeklyReview(for week: WeeklyReviewWeek, in db: Database) throws -> WeeklyReview? {
         if let mac = try WeeklyReview.find(week.id(for: .mac)).fetchOne(db) { return mac }
         return try WeeklyReview.find(week.id(for: .iPhone)).fetchOne(db)
@@ -174,15 +118,5 @@ extension HealthStore {
             .fetchAll(db)
         var seen = Set<String>()
         return reviews.filter { seen.insert($0.weekKey).inserted }
-    }
-
-    private static func fetchPendingWeeklyReviews(_ db: Database) throws -> [WeeklyReview] {
-        try fetchWeeklyReviews(db).filter { $0.origin == .iPhone && $0.regenerationRequestedAt != nil }
-    }
-
-    private enum ReviewError: LocalizedError {
-        case weekInProgress
-
-        var errorDescription: String? { "This week is still in progress." }
     }
 }

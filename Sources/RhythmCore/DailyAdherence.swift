@@ -82,7 +82,7 @@ extension HealthStore {
               let previousStart = calendar.date(byAdding: .day, value: -1, to: day.start),
               let lastDay = calendar.dateInterval(of: .day, for: interval.end) else { return [] }
         let end = lastDay.start == interval.end ? lastDay.start : lastDay.end
-        let intakes = try fetchEffectiveIntakes(
+        let intakes = try fetchIntakes(
             in: DateInterval(start: previousStart, end: end),
             through: asOf,
             db: db

@@ -41,7 +41,6 @@ final class JournalUITests: XCTestCase {
         let log = app.buttons["log-intake"]
         XCTAssertTrue(log.waitForExistence(timeout: 10))
         log.tap()
-        app.buttons["manual-intake"].tap()
         let label = app.textFields["intake-label"]
         XCTAssertTrue(label.waitForExistence(timeout: 5))
         label.tap()
@@ -56,26 +55,22 @@ final class JournalUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        let name = app.textFields["review-dish-name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(label.waitForExistence(timeout: 5))
 
-        app.buttons["edit-intake-date-time"].tap()
-        XCTAssertTrue(app.navigationBars["Date and time"].waitForExistence(timeout: 5))
-        app.buttons["Done"].tap()
-
-        app.buttons["edit-intake-kind"].tap()
         app.buttons["Snack"].tap()
-        name.tap()
-        name.typeText(" and rice")
+        label.tap()
+        label.typeText(" and rice")
         app.buttons["save-intake"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("Dal and rice"))
 
         row.tap()
-        let kind = app.buttons["edit-intake-kind"]
-        XCTAssertTrue(kind.waitForExistence(timeout: 5))
-        XCTAssertTrue(kind.label.contains("Snack") || (kind.value as? String) == "Snack")
-        app.buttons["delete-intake"].tap()
+        let snack = app.buttons["Snack"]
+        XCTAssertTrue(snack.waitForExistence(timeout: 5))
+        XCTAssertTrue(snack.isSelected)
+        let delete = app.buttons["delete-intake"]
+        if !delete.isHittable { app.swipeUp() }
+        delete.tap()
         app.sheets["Delete this Intake?"].buttons["Delete"].tap()
         XCTAssertTrue(app.staticTexts["No Intake logged today."].waitForExistence(timeout: 5))
     }

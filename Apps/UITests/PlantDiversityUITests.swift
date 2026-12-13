@@ -19,7 +19,6 @@ final class PlantDiversityUITests: XCTestCase {
         }
 
         app.buttons["log-intake"].tap()
-        app.buttons["manual-intake"].tap()
         let search = app.textFields["plant-species-search"]
         if !search.isHittable { app.swipeUp() }
         XCTAssertTrue(search.waitForExistence(timeout: 5))

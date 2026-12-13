@@ -43,24 +43,19 @@ public final class HealthStore: Sendable {
         Self.registerDailyCheckInMigration(in: &migrator)
         migrator.registerAppleHealthMigration()
         Self.registerWeeklyReviewMigration(in: &migrator)
-        Self.registerIntakePhotoMigration(in: &migrator)
         Self.registerSavedDishMigration(in: &migrator)
         Self.registerDietaryProfileMigration(in: &migrator)
-        Self.registerIntakeEnrichmentMigration(in: &migrator)
-        Self.registerEffectiveIntakeMigration(in: &migrator)
         try migrator.migrate(database)
 
         if let cloudKitContainer {
             do {
                 syncEngine = try SyncEngine(
                     for: database,
-                    // Use a CKRecord.parent reference for the child, in the Intake's private zone.
-                    tables: IntakeEnrichmentRun.self,
-                    privateTables: Program.self,
+                    tables: Program.self,
                     BodyMeasurement.self, Movement.self, MetricSettings.self,
                     PhaseTransition.self, Intake.self, PlantSpeciesEdit.self, DailyCheckIn.self,
                     StateOfMind.self, WeeklyReview.self,
-                    IntakePhoto.self, SavedDish.self, DietaryProfile.self,
+                    SavedDish.self, DietaryProfile.self,
                     containerIdentifier: cloudKitContainer,
                     startImmediately: false
                 )

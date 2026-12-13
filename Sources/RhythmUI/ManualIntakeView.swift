@@ -5,7 +5,8 @@ import SwiftUI
 struct ManualIntakeView: View {
     @Environment(\.dismiss) private var dismiss
     let store: HealthStore
-    let photoJPEG: Data?
+    let title: String
+    let onRequestDelete: (() -> Void)?
     let onSaved: (() -> Void)?
 
     @State private var draft: Intake
@@ -16,11 +17,13 @@ struct ManualIntakeView: View {
         store: HealthStore,
         occurredAt: Date = Date(),
         prefill: Intake? = nil,
-        photoJPEG: Data? = nil,
+        title: String = "Log Intake",
+        onRequestDelete: (() -> Void)? = nil,
         onSaved: (() -> Void)? = nil
     ) {
         self.store = store
-        self.photoJPEG = photoJPEG
+        self.title = title
+        self.onRequestDelete = onRequestDelete
         self.onSaved = onSaved
         _draft = State(initialValue: prefill ?? Intake(occurredAt: occurredAt))
     }
@@ -44,9 +47,17 @@ struct ManualIntakeView: View {
                     TextField("Context (optional)", text: $draft.slipContext.orEmpty)
                 }
             }
+            #if os(iOS)
+            if let onRequestDelete {
+                Section {
+                    Button("Delete Intake", role: .destructive, action: onRequestDelete)
+                        .accessibilityIdentifier("delete-intake")
+                }
+            }
+            #endif
         }
         .formStyle(.grouped)
-        .navigationTitle("Log Intake")
+        .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #else
@@ -85,7 +96,7 @@ struct ManualIntakeView: View {
             intake.breaksFast = true
         }
         do {
-            try store.saveIntake(intake, photoJPEG: photoJPEG)
+            try store.saveIntake(intake)
             if let onSaved { onSaved() } else { dismiss() }
         } catch {
             showError = true

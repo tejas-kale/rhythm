@@ -116,10 +116,5 @@ private func withAdherenceStore(
         try store.saveIntake(Intake(kind: .snack, occurredAt: afternoon, label: "Afternoon snack"))
         let later = try #require(try store.dailyAdherence(in: day, asOf: afternoon, calendar: calendar).first)
         #expect(later.states[.overnightFast] == .slip)
-
-        let week = WeeklyReviewWeek.containing(today, calendar: calendar)
-        let review = try store.weeklyReviewRequest(for: week, calendar: calendar)
-        #expect(!review.summary.contains("Morning snack"))
-        #expect(review.summary.contains("Afternoon snack"))
     }
 }

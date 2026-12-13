@@ -27,7 +27,7 @@ struct FirstRunSetupView: View {
         #if os(iOS)
         case health
         #endif
-        case measurements, dietaryProfile, program, model
+        case measurements, dietaryProfile, program
     }
 
     @Environment(\.calendar) private var calendar
@@ -120,9 +120,6 @@ struct FirstRunSetupView: View {
                     TextField("Dietary Profile", text: $profile, axis: .vertical)
                         .lineLimit(4...8)
                         .accessibilityIdentifier("setup-dietary-profile")
-                    Text("This helps the local model recognize familiar dishes and ingredients.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 } else {
                     Button("Load Dietary Profile again", action: loadStep)
                 }
@@ -141,12 +138,6 @@ struct FirstRunSetupView: View {
                     Button("Load Program again", action: loadStep)
                 }
             }
-        case .model:
-            Section("Local model") {
-                Text("Download a model for on-device Intake extraction and Weekly Reviews, or set it up later.")
-                NavigationLink("On-Device Model") { ModelSettingsView() }
-                    .accessibilityIdentifier("setup-model-settings")
-            }
         }
     }
 
@@ -158,8 +149,9 @@ struct FirstRunSetupView: View {
                 .disabled(requestingAccess)
                 .accessibilityIdentifier("setup-skip-health")
         #endif
-        case .model:
-            SheetActionButton("Finish setup", .confirm, action: finish)
+        case .program:
+            SheetActionButton("Finish setup", .confirm, action: saveAndFinish)
+                .disabled(!canContinue)
                 .accessibilityIdentifier("setup-finish")
         default:
             Button("Continue", action: saveAndAdvance)
@@ -170,16 +162,22 @@ struct FirstRunSetupView: View {
 
     private var canContinue: Bool {
         switch step {
+        #if os(iOS)
+        case .health: true
+        #endif
         case .measurements: metricSettings != nil && HeightAndUnitsFields.isValid(height)
         case .dietaryProfile: profileLoaded
         case .program: program != nil
-        default: true
         }
     }
 
     private func loadStep() {
         do {
             switch step {
+            #if os(iOS)
+            case .health:
+                break
+            #endif
             case .measurements:
                 let settings = try store.metricSettings()
                 metricSettings = settings
@@ -192,8 +190,6 @@ struct FirstRunSetupView: View {
                 let stored = try store.programStartConfiguration()
                 program = stored
                 startDate = stored.program.startedAt
-            default:
-                break
             }
         } catch {
             self.error = "The setup information couldn’t be loaded."
@@ -201,8 +197,22 @@ struct FirstRunSetupView: View {
     }
 
     private func saveAndAdvance() {
+        guard saveCurrentStep() else { return }
+        advance()
+    }
+
+    private func saveAndFinish() {
+        guard saveCurrentStep() else { return }
+        finish()
+    }
+
+    private func saveCurrentStep() -> Bool {
         do {
             switch step {
+            #if os(iOS)
+            case .health:
+                break
+            #endif
             case .measurements:
                 var settings = try store.metricSettings()
                 settings.unit = unit
@@ -215,12 +225,11 @@ struct FirstRunSetupView: View {
                     do { try store.setInitialProgramStart(startDate, calendar: calendar) }
                     catch ProgramSetupError.programHasProgressed { loadStep() }
                 }
-            default:
-                break
             }
-            advance()
+            return true
         } catch {
             self.error = error.localizedDescription
+            return false
         }
     }
 
