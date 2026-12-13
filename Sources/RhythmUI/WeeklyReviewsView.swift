@@ -75,7 +75,7 @@ struct WeeklyReviewsView: View {
                 ModelSettingsView()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showModels = false }
+                            SheetActionButton("Done", .dismiss) { showModels = false }
                         }
                     }
                     #if os(macOS)

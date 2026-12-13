@@ -29,12 +29,15 @@ struct PlantSpeciesManagementView: View {
                 }
             }
             .navigationTitle("Manage Plant Species")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .navigationDestination(for: PlantSpecies.self) { plant in
                 PlantSpeciesEditView(store: store, plant: plant)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    SheetActionButton("Done", .dismiss) { dismiss() }
                 }
             }
             .task(id: query) { refresh() }

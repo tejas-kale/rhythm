@@ -146,9 +146,10 @@ private struct JournalNavigation: View {
             .sheet(isPresented: $settingsPresented) {
                 NavigationStack {
                     RhythmSettingsView(store: store)
+                        .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("Done") { settingsPresented = false }
+                                SheetActionButton("Close Settings", .dismiss) { settingsPresented = false }
                                     .accessibilityIdentifier("close-settings")
                             }
                         }

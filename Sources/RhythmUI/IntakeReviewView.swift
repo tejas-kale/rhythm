@@ -86,16 +86,8 @@ struct IntakeReviewView: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                if usesCompactEditor {
-                    Button(action: save) {
-                        Label("Save", systemImage: "checkmark")
-                            .labelStyle(.iconOnly)
-                    }
+                SheetActionButton("Save Intake", .confirm, action: save)
                     .accessibilityIdentifier("save-intake")
-                } else {
-                    Button("Save Intake", action: save)
-                        .accessibilityIdentifier("save-intake")
-                }
             }
         }
         .task(id: draft.occurredAt) {
@@ -191,7 +183,7 @@ struct IntakeReviewView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { showDateEditor = false }
+                    SheetActionButton("Done", .confirm) { showDateEditor = false }
                 }
             }
         }

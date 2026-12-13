@@ -65,6 +65,9 @@ final class SettingsUITests: XCTestCase {
         app.navigationBars["Nudges"].buttons.firstMatch.tap()
         app.buttons["settings-mlx-models"].tap()
         XCTAssertTrue(app.staticTexts["Local inference requires a physical device."].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Model repository"].exists)
+        app.buttons["Advanced"].tap()
+        XCTAssertTrue(app.buttons["Change Repository…"].waitForExistence(timeout: 5))
     }
 
     @MainActor

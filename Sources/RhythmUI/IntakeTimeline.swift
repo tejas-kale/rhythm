@@ -200,18 +200,8 @@ private struct IntakeEditSheet: View {
         )
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                #if os(iOS)
-                Button {
-                    dismiss()
-                } label: {
-                    Label("Cancel", systemImage: "xmark")
-                        .labelStyle(.iconOnly)
-                }
-                .accessibilityIdentifier("close-edit")
-                #else
-                Button("Cancel") { dismiss() }
+                SheetActionButton("Cancel", .dismiss) { dismiss() }
                     .accessibilityIdentifier("close-edit")
-                #endif
             }
             #if os(macOS)
             ToolbarItem(placement: .destructiveAction) {

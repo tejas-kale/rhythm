@@ -54,11 +54,11 @@ struct ManualIntakeView: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+                SheetActionButton("Cancel", .dismiss) { dismiss() }
                     .accessibilityIdentifier("close-log")
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save Intake", action: save)
+                SheetActionButton("Save Intake", .confirm, action: save)
                     .accessibilityIdentifier("save-intake")
             }
         }
