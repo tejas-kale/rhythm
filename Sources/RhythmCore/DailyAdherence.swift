@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 import SQLiteData
 
-public struct FastingWindow: Sendable {
+public struct FastingWindow: Equatable, Sendable {
     public static let minimumHours: Double = 12
     public static let stretchHours: Double = 14
     public static let displayLimitHours: Double = 18
@@ -53,7 +53,7 @@ extension HealthStore {
         }
     }
 
-    private static func fastingWindow(
+    static func fastingWindow(
         day: DateInterval,
         intakes: [Intake],
         previousIntakes: [Intake],

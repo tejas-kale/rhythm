@@ -10,6 +10,9 @@ struct TodayView: View {
     @State private var currentFast: CurrentFast?
     @State private var todayIntakes: [Intake] = []
     @State private var targets: Targets = .defaults()
+    @State private var todayChecks: DayChecks?
+    @State private var showingDayLog = false
+    @State private var backfillDinnerDate: BackfillSheet?
 
     private var dayInterval: DateInterval? {
         Calendar.current.dateInterval(of: .day, for: date)
@@ -20,8 +23,21 @@ struct TodayView: View {
             currentFastCard
             primaryActions
             intakeCountCard
+            if let todayChecks {
+                DayChecksCard(
+                    checks: todayChecks,
+                    asOf: date,
+                    onBackfillDinner: {
+                        backfillDinnerDate = BackfillSheet(occurredAt: yesterdayDinnerDefault)
+                    }
+                )
+            }
             if let dayInterval {
-                IntakeTimeline(store: store, day: dayInterval)
+                IntakeTimeline(
+                    store: store,
+                    day: dayInterval,
+                    onOpenPastDays: { showingDayLog = true }
+                )
             }
         }
         .task(id: date) {
@@ -32,6 +48,23 @@ struct TodayView: View {
         }
         .task(id: Calendar.current.civilDayKey(for: date)) {
             await observeTargets()
+        }
+        .task(id: date) {
+            await observeTodayChecks()
+        }
+        .sheet(isPresented: $showingDayLog) {
+            NavigationStack {
+                DayLogView(store: store, initialDay: date, referenceDate: date)
+            }
+        }
+        .sheet(item: $backfillDinnerDate) { sheet in
+            NavigationStack {
+                ManualIntakeView(
+                    store: store,
+                    occurredAt: sheet.occurredAt,
+                    title: "Backfill Dinner"
+                )
+            }
         }
     }
 
@@ -90,6 +123,12 @@ struct TodayView: View {
         }
     }
 
+    private var yesterdayDinnerDefault: Date {
+        let calendar = Calendar.current
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: date)) ?? date
+        return calendar.date(bySettingHour: 19, minute: 0, second: 0, of: yesterday) ?? yesterday
+    }
+
     private func formattedFastDuration(_ interval: TimeInterval) -> String {
         let totalMinutes = max(0, Int(interval / 60))
         let hours = totalMinutes / 60
@@ -133,4 +172,21 @@ struct TodayView: View {
             targets = .defaults()
         }
     }
+
+    private func observeTodayChecks() async {
+        guard let dayInterval else { return }
+        do {
+            for try await updates in store.dayChecksUpdates(in: dayInterval, asOf: date) {
+                todayChecks = updates.first
+            }
+        } catch is CancellationError {
+        } catch {
+            todayChecks = nil
+        }
+    }
+}
+
+private struct BackfillSheet: Identifiable {
+    let id = UUID()
+    let occurredAt: Date
 }

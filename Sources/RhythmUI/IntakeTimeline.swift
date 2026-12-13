@@ -5,6 +5,8 @@ import SwiftUI
 struct IntakeTimeline: View {
     let store: HealthStore
     let day: DateInterval
+    var emptyMessage: String = "No Intake logged today."
+    var onOpenPastDays: (() -> Void)? = nil
 
     @State private var intakes: [Intake] = []
     @State private var selection: Intake?
@@ -12,14 +14,22 @@ struct IntakeTimeline: View {
 
     var body: some View {
         JournalCard {
-            Text("Intake Timeline")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Text("Intake Timeline")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let onOpenPastDays {
+                    Button("Past days", action: onOpenPastDays)
+                        .font(.subheadline)
+                        .accessibilityIdentifier("open-day-log")
+                }
+            }
             if loadFailed {
                 Text("Intake couldn’t be loaded.")
                     .foregroundStyle(.secondary)
             } else if intakes.isEmpty {
-                Text("No Intake logged today.")
+                Text(emptyMessage)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(intakes) { intake in
