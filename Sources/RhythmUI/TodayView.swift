@@ -6,6 +6,7 @@ struct TodayView: View {
     let store: HealthStore
     let date: Date
     let onLogEating: () -> Void
+    let onLogUrge: () -> Void
 
     @State private var currentFast: CurrentFast?
     @State private var todayIntakes: [Intake] = []
@@ -67,6 +68,15 @@ struct TodayView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .accessibilityIdentifier("log-eating")
+
+            Button(action: onLogUrge) {
+                Label("Log urge", systemImage: "flame")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .accessibilityIdentifier("log-urge")
         }
     }
 

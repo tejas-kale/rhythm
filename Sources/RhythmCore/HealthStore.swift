@@ -50,13 +50,14 @@ public final class HealthStore: Sendable {
 
         var migrator = DatabaseMigrator()
         Self.registerV2SchemaMigration(in: &migrator)
+        Self.registerUrgesMigration(in: &migrator)
         try migrator.migrate(database)
 
         if let cloudKitContainer {
             do {
                 syncEngine = try SyncEngine(
                     for: database,
-                    privateTables: Intake.self, Targets.self, Movement.self,
+                    privateTables: Intake.self, Urge.self, Targets.self, Movement.self,
                     containerIdentifier: cloudKitContainer,
                     startImmediately: false
                 )
