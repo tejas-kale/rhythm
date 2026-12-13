@@ -3,121 +3,171 @@ public import GRDB
 import SQLiteData
 
 extension HealthStore {
-    public func metricSettings() throws -> MetricSettings {
-        try database.read(Self.fetchMetricSettings)
-    }
-
-    public func saveMetricSettings(_ settings: MetricSettings) throws {
-        if let height = settings.heightCm, !height.isFinite || height <= 0 {
-            throw MetricsError.invalidHeight
-        }
-        guard settings.dailyStepTarget > 0, settings.weeklyWorkoutTarget > 0 else {
-            throw MetricsError.invalidTarget
-        }
-
-        try database.write { db in
-            try MetricSettings.upsert { settings }.execute(db)
-        }
-    }
-
-    public func saveBodyMeasurement(_ measurement: BodyMeasurement) throws {
-        guard measurement.value.isFinite, measurement.value > 0 else {
-            throw MetricsError.invalidMeasurement
-        }
-        try database.write { db in
-            try BodyMeasurement.upsert { measurement }.execute(db)
-        }
-    }
-
-    public func saveMovement(_ movement: Movement) throws {
-        try database.write { db in
-            try Movement.upsert { movement }.execute(db)
-        }
-    }
-
-    public func bodyMeasurements() throws -> [BodyMeasurement] {
-        try database.read(Self.fetchMeasurements)
-    }
-
     public func movements() throws -> [Movement] {
         try database.read(Self.fetchMovements)
     }
 
-    public func weightTrend() throws -> [WeightTrendPoint] {
-        try database.read(Self.fetchWeightTrend)
-    }
-
-    public func healthMetrics() throws -> HealthMetricsSnapshot {
-        try database.read(Self.fetchHealthMetrics)
-    }
-
-    public func healthMetricsUpdates() -> AsyncValueObservation<HealthMetricsSnapshot> {
-        ValueObservation.tracking(Self.fetchHealthMetrics).values(in: database)
-    }
-
-    private static func fetchHealthMetrics(_ db: Database) throws -> HealthMetricsSnapshot {
-        try HealthMetricsSnapshot(
-            settings: fetchMetricSettings(db),
-            measurements: fetchMeasurements(db),
-            weightTrend: fetchWeightTrend(db),
-            movements: fetchMovements(db)
-        )
-    }
-
-    static func fetchMetricSettings(_ db: Database) throws -> MetricSettings {
-        try MetricSettings.find(MetricSettings.singletonID).fetchOne(db) ?? MetricSettings()
-    }
-
-    private static func fetchMeasurements(_ db: Database) throws -> [BodyMeasurement] {
-        try BodyMeasurement.order { $0.timestamp.desc() }.fetchAll(db)
-    }
-
     static func fetchMovements(_ db: Database) throws -> [Movement] {
-        let movements = try Movement.order { ($0.timestamp.desc(), $0.id.asc()) }.fetchAll(db)
-        return Movement.resolvingAppleHealthWorkouts(in: movements)
+        try Movement.order { ($0.timestamp.desc(), $0.id.asc()) }.fetchAll(db)
     }
 
-    static func fetchWeightTrend(_ db: Database) throws -> [WeightTrendPoint] {
-        try Row.fetchAll(db, sql: """
-            WITH readings AS (
-                SELECT id, timestamp, value, sourceValue,
-                    date(timestamp, 'localtime') AS day
-                FROM bodyMeasurements
-                WHERE kindValue = 'weight'
-            ), ranked AS (
-                SELECT timestamp, value, day, ROW_NUMBER() OVER (
-                    PARTITION BY day
-                    ORDER BY CASE sourceValue WHEN 'manual' THEN 0 ELSE 1 END,
-                        CASE WHEN sourceValue = 'manual' THEN timestamp END DESC,
-                        CASE WHEN sourceValue = 'healthkit' THEN timestamp END ASC,
-                        id
-                ) AS priority
-                FROM readings
-            )
-            SELECT timestamp, AVG(value) OVER (
-                ORDER BY julianday(day)
-                RANGE BETWEEN 6 PRECEDING AND CURRENT ROW
-            ) AS kilograms
-            FROM ranked
-            WHERE priority = 1
-            ORDER BY day
-            """)
-        .map { row in
-            WeightTrendPoint(timestamp: row["timestamp"], kilograms: row["kilograms"])
+    public func saveMovementTick(_ tick: MovementTick) throws {
+        try database.write { db in
+            try MovementTick.upsert { tick }.execute(db)
         }
     }
 
-    enum MetricsError: LocalizedError {
-        case invalidHeight
-        case invalidMeasurement
-        case invalidTarget
+    @discardableResult
+    public func saveManualMovementTick(
+        _ kind: MovementKind,
+        on date: Date,
+        calendar: Calendar = .current
+    ) throws -> MovementTick {
+        let tick = MovementTick(on: date, kind: kind, calendar: calendar)
+        try saveMovementTick(tick)
+        return tick
+    }
 
-        var errorDescription: String? {
-            switch self {
-            case .invalidHeight: "Enter a height greater than zero."
-            case .invalidMeasurement: "Enter a measurement greater than zero."
-            case .invalidTarget: "Enter Movement targets greater than zero."
-            }
+    public func deleteMovementTick(id: UUID) throws {
+        try database.write { db in
+            try MovementTick.find(id).delete().execute(db)
+        }
+    }
+
+    public func deleteManualMovementTick(
+        _ kind: MovementKind,
+        on date: Date,
+        calendar: Calendar = .current
+    ) throws {
+        let dayKey = calendar.civilDayKey(for: date)
+        try database.write { db in
+            try db.execute(
+                sql: "DELETE FROM movementTicks WHERE dayKey = ? AND kind = ?",
+                arguments: [dayKey, kind.rawValue]
+            )
+        }
+    }
+
+    public func movementTicks(
+        in week: WeeklyReviewWeek,
+        calendar: Calendar = .current
+    ) throws -> [MovementTick] {
+        try database.read { db in
+            try Self.fetchMovementTicks(in: week, calendar: calendar, db: db)
+        }
+    }
+
+    public func weeklyMovementTally(
+        for week: WeeklyReviewWeek,
+        calendar: Calendar = .current
+    ) throws -> WeeklyMovementTally {
+        try database.read { db in
+            try Self.fetchWeeklyMovementTally(for: week, calendar: calendar, db: db)
+        }
+    }
+
+    public func weeklyMovementTally(
+        containing date: Date = Date(),
+        calendar: Calendar = .current
+    ) throws -> WeeklyMovementTally {
+        let week = WeeklyReviewWeek.containing(date, calendar: calendar)
+        return try weeklyMovementTally(for: week, calendar: calendar)
+    }
+
+    public func weeklyMovementTallyUpdates(
+        for week: WeeklyReviewWeek,
+        calendar: Calendar = .current
+    ) -> AsyncValueObservation<WeeklyMovementTally> {
+        ValueObservation.tracking { db in
+            try Self.fetchWeeklyMovementTally(for: week, calendar: calendar, db: db)
+        }
+        .values(in: database)
+    }
+
+    public func weeklyMovementTallyUpdates(
+        containing date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> AsyncValueObservation<WeeklyMovementTally> {
+        let week = WeeklyReviewWeek.containing(date, calendar: calendar)
+        return weeklyMovementTallyUpdates(for: week, calendar: calendar)
+    }
+
+    private static func dayKeyRange(
+        for week: WeeklyReviewWeek,
+        calendar: Calendar
+    ) -> (startKey: String, endKey: String) {
+        let startKey = calendar.civilDayKey(for: week.start)
+        let lastMoment = max(week.start, week.end.addingTimeInterval(-1))
+        let endKey = calendar.civilDayKey(for: lastMoment)
+        return (startKey, endKey)
+    }
+
+    private static func fetchMovementTicks(
+        in week: WeeklyReviewWeek,
+        calendar: Calendar,
+        db: Database
+    ) throws -> [MovementTick] {
+        let range = dayKeyRange(for: week, calendar: calendar)
+        return try MovementTick
+            .where { $0.dayKey >= range.startKey && $0.dayKey <= range.endKey }
+            .order { ($0.dayKey.asc(), $0.kind.asc(), $0.id.asc()) }
+            .fetchAll(db)
+    }
+
+    static func fetchWeeklyMovementTally(
+        for week: WeeklyReviewWeek,
+        calendar: Calendar,
+        db: Database
+    ) throws -> WeeklyMovementTally {
+        let range = dayKeyRange(for: week, calendar: calendar)
+        let healthWorkouts = try Movement
+            .where { $0.timestamp >= week.start && $0.timestamp < week.end }
+            .order { ($0.timestamp.asc(), $0.id.asc()) }
+            .fetchAll(db)
+        let manualTicks = try fetchMovementTicks(in: week, calendar: calendar, db: db)
+        let targets = try fetchTargets(forDayKey: range.endKey, db: db)
+
+        let homeCount = deduplicatedCount(
+            for: .homeWorkout,
+            healthWorkouts: healthWorkouts,
+            manualTicks: manualTicks,
+            calendar: calendar
+        )
+        let walkCount = deduplicatedCount(
+            for: .briskWalk,
+            healthWorkouts: healthWorkouts,
+            manualTicks: manualTicks,
+            calendar: calendar
+        )
+
+        return WeeklyMovementTally(
+            week: week,
+            homeWorkouts: homeCount,
+            briskWalks: walkCount,
+            homeWorkoutTarget: targets.weeklyHomeWorkouts,
+            briskWalkTarget: targets.weeklyBriskWalks,
+            manualTicks: manualTicks,
+            healthWorkouts: healthWorkouts
+        )
+    }
+
+    private static func deduplicatedCount(
+        for kind: MovementKind,
+        healthWorkouts: [Movement],
+        manualTicks: [MovementTick],
+        calendar: Calendar
+    ) -> Int {
+        var healthCountsByDay: [String: Int] = [:]
+        for workout in healthWorkouts where workout.kind == kind {
+            let dayKey = calendar.civilDayKey(for: workout.timestamp)
+            healthCountsByDay[dayKey, default: 0] += 1
+        }
+        let manualDays = Set(manualTicks.filter { $0.kind == kind }.map(\.dayKey))
+        let allDays = Set(healthCountsByDay.keys).union(manualDays)
+        return allDays.reduce(0) { total, dayKey in
+            let healthCount = healthCountsByDay[dayKey] ?? 0
+            let manualCount = manualDays.contains(dayKey) ? 1 : 0
+            return total + max(healthCount, manualCount)
         }
     }
 }

@@ -1,3 +1,5 @@
+import Foundation
+import RhythmCore
 import SwiftUI
 
 enum JournalPalette {
@@ -60,5 +62,25 @@ struct JournalHeading: View {
         Text(title)
             .font(.largeTitle.bold())
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+func formattedFastDuration(_ interval: TimeInterval) -> String {
+    let totalMinutes = max(0, Int(interval / 60))
+    let hours = totalMinutes / 60
+    let minutes = totalMinutes % 60
+    if hours == 0 {
+        return "\(minutes)m"
+    }
+    return minutes == 0 ? "\(hours)h" : "\(hours)h \(minutes)m"
+}
+
+extension DayCheckState {
+    func tint(for colorScheme: ColorScheme) -> Color {
+        switch self {
+        case .unlogged: .secondary
+        case .pass: JournalPalette.sage(colorScheme)
+        case .fail: .red
+        }
     }
 }

@@ -1,7 +1,5 @@
 import Foundation
 import RhythmCore
-#if os(macOS)
-#endif
 import SwiftUI
 
 public struct RhythmRoot: View {
@@ -20,11 +18,14 @@ public struct RhythmRoot: View {
         switch store {
         case .success(let store):
             JournalNavigation(store: store)
-        case .failure:
+        case .failure(let error):
             ContentUnavailableView(
-                "Journal unavailable",
-                systemImage: "book.closed",
-                description: Text("Rhythm couldn’t open its local data. Reopen the app to try again.")
+                error is HealthStoreMigrationError ? "Migration paused" : "Journal unavailable",
+                systemImage: error is HealthStoreMigrationError ? "exclamationmark.triangle" : "book.closed",
+                description: Text(
+                    (error as? HealthStoreMigrationError)?.localizedDescription
+                        ?? "Rhythm couldn’t open its local data. Reopen the app to try again."
+                )
             )
         }
     }
@@ -76,27 +77,56 @@ public struct RhythmRoot: View {
             : Bundle.main.object(forInfoDictionaryKey: "RhythmCloudKitContainer") as? String
         #endif
 
+        #if os(macOS)
+        var migrationExportDirectory: URL?
+        var accessedBackupFolder = false
+        if let bookmark = UserDefaults.standard.data(forKey: "healthTracker.backup.bookmark") {
+            var stale = false
+            if let folder = try? URL(
+                resolvingBookmarkData: bookmark,
+                options: [.withSecurityScope, .withoutUI],
+                relativeTo: nil,
+                bookmarkDataIsStale: &stale
+            ), !stale {
+                accessedBackupFolder = folder.startAccessingSecurityScopedResource()
+                if FileManager.default.isWritableFile(atPath: folder.path) {
+                    migrationExportDirectory = folder
+                } else if accessedBackupFolder {
+                    folder.stopAccessingSecurityScopedResource()
+                    accessedBackupFolder = false
+                }
+            }
+        }
+        defer {
+            if accessedBackupFolder, let folder = migrationExportDirectory {
+                folder.stopAccessingSecurityScopedResource()
+            }
+        }
+        return try HealthStore(
+            databaseURL: databaseURL,
+            cloudKitContainer: container,
+            migrationExportDirectory: migrationExportDirectory
+        )
+        #else
         return try HealthStore(
             databaseURL: databaseURL,
             cloudKitContainer: container
         )
+        #endif
     }
 }
 
 private struct JournalNavigation: View {
     let store: HealthStore
 
-    @State private var program: Program?
-    @State private var programUnavailable = false
     @State private var isLogging = false
+    @State private var isLoggingUrge = false
     @State private var syncFailed = false
     @AppStorage(SetupCompletion.key) private var setupCompleted = false
     @State private var tab: JournalDestination = .today
     #if os(iOS)
     @Environment(\.scenePhase) private var scenePhase
     @State private var nudges = NudgeCoordinator.shared
-    @State private var openNudge: NudgeOccurrence?
-    @State private var plantNudgeID: String?
     @State private var settingsPresented = false
     #endif
     #if os(macOS)
@@ -110,18 +140,13 @@ private struct JournalNavigation: View {
     var body: some View {
         navigation
             .sheet(isPresented: $isLogging) {
-                IntakeComposer(store: store) { capture in
-                    try await IntakeComposer.analyze(capture, store: store)
+                NavigationStack {
+                    ManualIntakeView(store: store)
                 }
             }
-            .task {
-                do {
-                    for try await update in store.programUpdates() {
-                        program = update
-                    }
-                } catch is CancellationError {
-                } catch {
-                    programUnavailable = true
+            .sheet(isPresented: $isLoggingUrge) {
+                NavigationStack {
+                    LogUrgeView(store: store)
                 }
             }
             .task {
@@ -135,8 +160,6 @@ private struct JournalNavigation: View {
             .sheet(isPresented: setupPresented) {
                 FirstRunSetupView(store: store) { setupCompleted = true }
             }
-            .modifier(WeeklyReviewRegenerationMonitor(store: store))
-            .modifier(MacIntakeEnrichmentMonitor(store: store))
             .modifier(MacHealthDataLifecycle(store: store))
             #endif
             #if os(iOS)
@@ -156,10 +179,7 @@ private struct JournalNavigation: View {
                 }
             }
             .task { await nudges.observeJournal(store) }
-            .onChange(of: nudges.route, initial: true) { _, _ in routePendingNudge() }
-            .sheet(item: $openNudge) { reminder in
-                NudgeActionSheet(store: store, reminder: reminder, dinnerTime: nudges.preferences.time(for: .dinner))
-            }
+            .onChange(of: nudges.shouldOpenLogEating, initial: true) { _, _ in routePendingNudge() }
             .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
                 nudges.refresh()
             }
@@ -177,31 +197,6 @@ private struct JournalNavigation: View {
         TabView(selection: $tab) {
             Tab("Today", systemImage: "book.closed", value: .today) {
                 today
-                    .safeAreaInset(edge: .bottom, alignment: .trailing) {
-                        Button {
-                            isLogging = true
-                        } label: {
-                            Label("Log", systemImage: "plus")
-                                .font(.headline)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .accessibilityIdentifier("log-intake")
-                        .padding(.trailing, 22)
-                        .padding(.bottom, 6)
-                    }
-            }
-            Tab("Trends", systemImage: "chart.xyaxis.line", value: .trends) {
-                ScrollViewReader { reader in
-                    page(.trends)
-                        .task(id: [plantNudgeID, program?.phase.description]) {
-                            guard plantNudgeID != nil, (program?.phase ?? 0) >= Habit.plantDiversity.rawValue else { return }
-                            withAnimation { reader.scrollTo("plant-species-nudge", anchor: .top) }
-                            plantNudgeID = nil
-                        }
-                }
             }
             Tab("Review", systemImage: "text.book.closed", value: .reviews) {
                 page(.reviews)
@@ -210,7 +205,7 @@ private struct JournalNavigation: View {
         #else
         NavigationSplitView {
             List(selection: $selection) {
-                Section("Program") {
+                Section("Journal") {
                     ForEach(JournalDestination.allCases) { destination in
                         Label(destination.title, systemImage: destination.icon)
                             .tag(destination)
@@ -249,7 +244,7 @@ private struct JournalNavigation: View {
         JournalPage {
             #if os(iOS)
             HStack(alignment: .top) {
-                ProgramHeader(program: program)
+                TodayHeader()
                 Spacer()
                 Button {
                     settingsPresented = true
@@ -264,23 +259,15 @@ private struct JournalNavigation: View {
                 .accessibilityIdentifier("open-settings")
             }
             #else
-            ProgramHeader(program: program)
+            TodayHeader()
             #endif
-            if programUnavailable {
-                Text("Program unavailable")
-                    .foregroundStyle(.secondary)
-            }
             TimelineView(.everyMinute) { context in
-                VStack(alignment: .leading, spacing: 22) {
-                    DailyProgressView(store: store, date: context.date, phase: program?.phase ?? 0)
-                    if let program {
-                        ProgramProgressionView(store: store, program: program, date: context.date)
-                    }
-                    if let day = Calendar.current.dateInterval(of: .day, for: context.date) {
-                        IntakeTimeline(store: store, day: day)
-                        TodayHealthFooter(store: store, day: day)
-                    }
-                }
+                TodayView(
+                    store: store,
+                    date: context.date,
+                    onLogEating: { isLogging = true },
+                    onLogUrge: { isLoggingUrge = true }
+                )
             }
         }
         #if os(iOS)
@@ -291,98 +278,51 @@ private struct JournalNavigation: View {
     }
 
     private func page(_ destination: JournalDestination) -> some View {
-        JournalPage {
-            JournalHeading(title: destination.heading)
-                .accessibilityIdentifier(destination.rawValue + "-heading")
-            if destination == .plants {
-                PlantDiversityView(store: store, program: program)
-            } else if destination == .trends {
-                HealthMetricsView(store: store)
-            } else if destination == .reviews {
-                TimelineView(.everyMinute) { context in
-                    WeeklyReviewsView(store: store, program: program, date: context.date)
+        NavigationStack {
+            JournalPage {
+                JournalHeading(title: destination.heading)
+                    .accessibilityIdentifier(destination.rawValue + "-heading")
+                if destination == .reviews {
+                    TimelineView(.everyMinute) { context in
+                        WeeklyReviewsView(store: store, date: context.date)
+                    }
                 }
             }
-            #if os(iOS)
-            if destination == .trends, let program, program.phase >= 4 {
-                PlantDiversityView(store: store, program: program)
-                    .id("plant-species-nudge")
-            }
-            #endif
         }
     }
 
     #if os(iOS)
     private func routePendingNudge() {
-        guard !setupPresented.wrappedValue, let reminder = nudges.route else { return }
-        routeNudge(reminder)
-        nudges.route = nil
+        guard !setupPresented.wrappedValue, nudges.shouldOpenLogEating else { return }
+        nudges.shouldOpenLogEating = false
+        tab = .today
+        isLogging = true
     }
-
-    private func routeNudge(_ reminder: NudgeOccurrence) {
-        switch reminder.kind {
-        case .dailyCheckIn, .dinner, .waist:
-            tab = .today
-            openNudge = reminder
-        case .plantSpecies:
-            tab = .trends
-            plantNudgeID = reminder.id
-        case .weeklyReview:
-            tab = .reviews
-        }
-    }
-
     #endif
 }
 
-private struct ProgramHeader: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let program: Program?
-
+private struct TodayHeader: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
-            VStack(alignment: .leading, spacing: 6) {
-                if let program {
-                    Text(phaseLabel(program, at: context.date))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(JournalPalette.sage(colorScheme))
-                        .accessibilityIdentifier("program-phase")
-                }
-                #if os(macOS)
-                Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                #else
-                JournalHeading(title: "Today")
-                #endif
-                if let program {
-                    Text(program.currentHabit)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            #if os(macOS)
+            Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+            #else
+            JournalHeading(title: "Today")
+            #endif
         }
-    }
-
-    private func phaseLabel(_ program: Program, at date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.startOfDay(for: program.phaseStartedAt) > calendar.startOfDay(for: date) {
-            let start = program.phaseStartedAt.formatted(.dateTime.month(.abbreviated).day())
-            return "\(program.phaseTitle) · Starts \(start)"
-        }
-        return "\(program.phaseTitle) · Day \(program.phaseDay(on: date, calendar: calendar))"
     }
 }
 
 private enum JournalDestination: String, CaseIterable, Identifiable {
-    case today, trends, plants, reviews
+    case today, reviews
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .today: "Today"
-        case .trends: "Body & Trends"
-        case .plants: "Plant Species"
         case .reviews: "Weekly Reviews"
         }
     }
@@ -390,7 +330,6 @@ private enum JournalDestination: String, CaseIterable, Identifiable {
     var heading: String {
         #if os(iOS)
         switch self {
-        case .trends: "Trends"
         case .reviews: "Weekly Review"
         default: title
         }
@@ -402,9 +341,31 @@ private enum JournalDestination: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .today: "book.closed"
-        case .trends: "chart.xyaxis.line"
-        case .plants: "leaf"
         case .reviews: "text.book.closed"
         }
     }
 }
+
+#if os(macOS)
+private struct MacJournalSidebarStatus: View {
+    let store: HealthStore
+    let syncFailed: Bool
+
+    var body: some View {
+        Text(syncStatus)
+            .accessibilityIdentifier("sidebar-sync-status")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.bar)
+    }
+
+    private var syncStatus: String {
+        if store.cloudKitSetupFailed || syncFailed { return "iCloud unavailable" }
+        guard let engine = store.syncEngine else { return "Local journal" }
+        if engine.isSynchronizing { return "Syncing with iCloud…" }
+        return engine.isRunning ? "iCloud sync enabled" : "Starting iCloud sync…"
+    }
+}
+#endif

@@ -3,18 +3,9 @@ import Darwin
 import Foundation
 import GRDB
 import SQLiteData
-import ZIPFoundation
-
-public struct HealthDataExportManifest: Codable, Equatable, Sendable {
-    public let exportTimestamp: Date
-    public let schemaVersion: Int
-    public let exportedPhotoCount: Int
-    public let missingPhotoIds: [String]
-}
 
 public struct HealthDataExportArtifact: Sendable {
     public let url: URL
-    public let manifest: HealthDataExportManifest?
     fileprivate let workspace: URL
     fileprivate let fingerprint: String
 
@@ -32,41 +23,49 @@ public actor HealthDataExporter {
 
     /// Builds a self-contained snapshot against one SQLite transactionally consistent view.
     public func prepare(
-        includePhotos: Bool = false,
         at date: Date = .now,
         calendar: Calendar = .current
     ) throws -> HealthDataExportArtifact {
+        let stem = "rhythm-" + calendar.civilDayKey(for: date)
+        return try Self.prepareSnapshot(from: store.database, stem: stem)
+    }
+
+    static func exportSnapshot(
+        from database: any DatabaseWriter,
+        to destination: URL
+    ) throws {
+        let stem = destination.deletingPathExtension().lastPathComponent
+        let artifact = try prepareSnapshot(from: database, stem: stem)
+        defer { try? artifact.discard() }
+        let folder = destination.deletingLastPathComponent()
+        try replaceAtomically(destination, with: artifact.url, stagingIn: folder)
+    }
+
+    private static func prepareSnapshot(
+        from database: any DatabaseWriter,
+        stem: String
+    ) throws -> HealthDataExportArtifact {
         let files = FileManager.default
         let workspace = files.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        let stem = "rhythm-" + DailyCheckIn.key(for: date, calendar: calendar)
-        let sqlite = workspace.appending(path: includePhotos ? "rhythm.sqlite" : stem + ".sqlite")
+        let sqlite = workspace.appending(path: stem + ".sqlite")
         try files.createDirectory(at: workspace, withIntermediateDirectories: false)
         do {
             try Task.checkCancellation()
-            try store.database.writeWithoutTransaction { db in
+            try database.writeWithoutTransaction { db in
                 try db.execute(sql: "VACUUM INTO ?", arguments: [sqlite.path])
             }
 
             var configuration = Configuration()
             configuration.foreignKeysEnabled = false
             let snapshot = try DatabaseQueue(path: sqlite.path, configuration: configuration)
-            let manifest = try snapshot.write { db in
-                try Self.cleanSnapshot(db, exportPhotosTo: includePhotos ? workspace : nil, at: date)
+            try snapshot.write { db in
+                try Self.cleanSnapshot(db)
             }
             try snapshot.writeWithoutTransaction { try $0.execute(sql: "VACUUM") }
             try snapshot.close()
             try Task.checkCancellation()
             let fingerprint = try Self.fingerprint(of: sqlite)
-            let resultURL: URL
-            if let manifest {
-                resultURL = workspace.appending(path: stem + ".zip")
-                try Self.compressSnapshot(sqlite, in: workspace, into: resultURL, manifest: manifest)
-            } else {
-                resultURL = sqlite
-            }
-            return HealthDataExportArtifact(
-                url: resultURL, manifest: manifest, workspace: workspace, fingerprint: fingerprint
-            )
+            return HealthDataExportArtifact(url: sqlite, workspace: workspace, fingerprint: fingerprint)
         } catch {
             try? files.removeItem(at: workspace)
             throw error
@@ -113,12 +112,10 @@ public actor HealthDataExporter {
         public let pruningFailed: Bool
     }
 
-    private static func cleanSnapshot(
-        _ db: Database,
-        exportPhotosTo directory: URL?,
-        at date: Date
-    ) throws -> HealthDataExportManifest? {
-        let schemaVersion = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM grdb_migrations") ?? 0
+    private static func cleanSnapshot(_ db: Database) throws {
+        let schemaVersion = try db.tableExists("grdb_migrations")
+            ? (try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM grdb_migrations") ?? 0)
+            : 0
         let tables = try String.fetchAll(db, sql: """
             SELECT name FROM sqlite_schema WHERE type = 'table'
             AND (name GLOB 'sqlitedata_icloud_*' OR name IN ('appleHealthImportProgress', 'grdb_migrations'))
@@ -128,64 +125,8 @@ public actor HealthDataExporter {
             try db.drop(table: table)
         }
         try db.execute(sql: "PRAGMA user_version = \(schemaVersion)")
-
-        let manifest = try directory.map {
-            try writePhotos(from: db, to: $0, schemaVersion: schemaVersion, date: date)
-        }
-        try db.execute(sql: "UPDATE intakePhotos SET jpegData = NULL WHERE jpegData IS NOT NULL")
-        return manifest
-    }
-
-    private static func writePhotos(
-        from db: Database,
-        to workspace: URL,
-        schemaVersion: Int,
-        date: Date
-    ) throws -> HealthDataExportManifest {
-        let photoDirectory = workspace.appending(path: "photos", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: photoDirectory, withIntermediateDirectories: false)
-
-        let ids = try Intake.select(\.photoID).distinct().fetchAll(db).compactMap { $0 }
-            .sorted { $0.uuidString < $1.uuidString }
-        var exported = 0
-        var missing: [String] = []
-        for id in ids {
-            try Task.checkCancellation()
-            let name = id.uuidString.lowercased()
-            let bytes = try IntakePhoto.find(id).select(\.jpegData).fetchOne(db) ?? nil
-            if let bytes, !bytes.isEmpty {
-                try bytes.write(to: photoDirectory.appending(path: name + ".jpg"), options: .atomic)
-                exported += 1
-            } else {
-                missing.append(name)
-            }
-        }
-        return HealthDataExportManifest(
-            exportTimestamp: date, schemaVersion: schemaVersion,
-            exportedPhotoCount: exported, missingPhotoIds: missing
-        )
-    }
-
-    private static func compressSnapshot(
-        _ sqlite: URL,
-        in workspace: URL,
-        into destination: URL,
-        manifest: HealthDataExportManifest
-    ) throws {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let manifestURL = workspace.appending(path: "manifest.json")
-        try encoder.encode(manifest).write(to: manifestURL, options: .atomic)
-        let archive = try Archive(url: destination, accessMode: .create)
-        try archive.addEntry(with: "rhythm.sqlite", fileURL: sqlite, compressionMethod: .deflate)
-        try archive.addEntry(with: "manifest.json", fileURL: manifestURL, compressionMethod: .deflate)
-        let photos = try FileManager.default.contentsOfDirectory(
-            at: workspace.appending(path: "photos"), includingPropertiesForKeys: nil
-        ).sorted { $0.lastPathComponent < $1.lastPathComponent }
-        for photo in photos {
-            try Task.checkCancellation()
-            try archive.addEntry(with: "photos/" + photo.lastPathComponent, fileURL: photo)
+        if try db.tableExists("intakePhotos") {
+            try db.execute(sql: "UPDATE intakePhotos SET jpegData = NULL WHERE jpegData IS NOT NULL")
         }
     }
 

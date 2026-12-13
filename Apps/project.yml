@@ -41,9 +41,8 @@ targets:
       path: iOS/Info.plist
       properties:
         RhythmCloudKitContainer: iCloud.com.tejaskale.healthtracker
-        NSHealthShareUsageDescription: Read activity, body measurements and State of Mind from Apple Health to show them in your journal.
+        NSHealthShareUsageDescription: Read workouts from Apple Health to track your weekly Movement.
         NSHealthUpdateUsageDescription: Rhythm does not write or change data in Apple Health.
-        NSCameraUsageDescription: Take a photo of a Meal to add it to your journal.
         UIBackgroundModes: [remote-notification]
     entitlements:
       path: iOS/Rhythm.entitlements
@@ -53,8 +52,6 @@ targets:
         com.apple.developer.icloud-container-identifiers: [iCloud.com.tejaskale.healthtracker]
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.background-delivery: true
-        com.apple.developer.kernel.increased-memory-limit: true
-        com.apple.developer.kernel.extended-virtual-addressing: true
   RhythmMac:
     type: application
     platform: macOS

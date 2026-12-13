@@ -2,120 +2,138 @@ import Foundation
 import RhythmCore
 import Testing
 
-@Test func replayingAHealthKitSampleKeepsOneRecordAndDeletionPreservesManualRecords() throws {
+private func utcCalendar() -> Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    return calendar
+}
+
+private func makeStore() throws -> (store: HealthStore, directory: URL) {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
     let store = try HealthStore(databaseURL: directory.appending(path: "rhythm.sqlite"))
+    return (store, directory)
+}
+
+@Test func healthWorkoutsClassifyHomeWorkoutsAndBriskWalksByTypeAndMinimumLength() throws {
+    let (store, directory) = try makeStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let base = try Date.ISO8601FormatStyle().parse("2026-04-20T08:00:00Z")
+    let qualifyingHomeTypes: [AppleHealthWorkoutType] = [
+        .traditionalStrengthTraining,
+        .functionalStrengthTraining,
+        .highIntensityIntervalTraining,
+        .coreTraining,
+        .yoga,
+        .pilates,
+    ]
+
+    var samples: [AppleHealthWorkoutSample] = []
+    var expectedHomeIDs: Set<UUID> = []
+    for (offset, workoutType) in qualifyingHomeTypes.enumerated() {
+        let validID = UUID()
+        expectedHomeIDs.insert(validID)
+        samples.append(AppleHealthWorkoutSample(
+            id: validID,
+            startedAt: base.addingTimeInterval(TimeInterval(offset * 3_600)),
+            durationSeconds: 15 * 60,
+            activityType: workoutType
+        ))
+        // One second below the 15-minute threshold must not be imported.
+        samples.append(AppleHealthWorkoutSample(
+            id: UUID(),
+            startedAt: base.addingTimeInterval(TimeInterval(offset * 3_600 + 1_800)),
+            durationSeconds: 15 * 60 - 1,
+            activityType: workoutType
+        ))
+    }
+
+    let validWalkID = UUID()
+    samples.append(AppleHealthWorkoutSample(
+        id: validWalkID,
+        startedAt: base.addingTimeInterval(10 * 3_600),
+        durationSeconds: 30 * 60,
+        activityType: .walking
+    ))
+    // One second below the 30-minute threshold must not be imported.
+    samples.append(AppleHealthWorkoutSample(
+        id: UUID(),
+        startedAt: base.addingTimeInterval(11 * 3_600),
+        durationSeconds: 30 * 60 - 1,
+        activityType: .walking
+    ))
+    // Other workout types (e.g. running, cycling) must not be imported regardless of length.
+    samples.append(AppleHealthWorkoutSample(
+        id: UUID(),
+        startedAt: base.addingTimeInterval(12 * 3_600),
+        durationSeconds: 60 * 60,
+        activityType: .other
+    ))
+
+    let checkpoint = AppleHealthCheckpoint(startDate: base, anchorData: Data([1]))
+    try store.applyAppleHealthBatch(.workouts(samples), deleting: [], checkpoint: checkpoint)
+
+    let imported = try store.movements()
+    #expect(imported.count == qualifyingHomeTypes.count + 1)
+
+    let importedHomeIDs = Set(imported.filter { $0.kind == .homeWorkout }.map(\.id))
+    let importedWalkIDs = Set(imported.filter { $0.kind == .briskWalk }.map(\.id))
+    #expect(importedHomeIDs == expectedHomeIDs)
+    #expect(importedWalkIDs == [validWalkID])
+}
+
+@Test func replayingAHealthKitWorkoutKeepsOneRecordAndDeletionRemovesIt() throws {
+    let (store, directory) = try makeStore()
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let now = try Date.ISO8601FormatStyle().parse("2026-04-20T09:00:00Z")
     let importedID = UUID()
-    let imported = BodyMeasurement(
-        id: importedID, timestamp: .now, kind: .weight, value: 71,
-        source: .healthkit, hkUUID: importedID
+    let sample = AppleHealthWorkoutSample(
+        id: importedID,
+        startedAt: now,
+        durationSeconds: 35 * 60,
+        activityType: .walking
     )
-    let manual = BodyMeasurement(timestamp: .now, kind: .weight, value: 72)
-    let first = AppleHealthCheckpoint(startDate: .now, anchorData: Data([1]))
+    let first = AppleHealthCheckpoint(startDate: now, anchorData: Data([1]))
     let second = AppleHealthCheckpoint(startDate: first.startDate, anchorData: Data([2]))
 
-    try store.saveBodyMeasurement(manual)
-    try store.applyAppleHealthBatch(.weights([imported]), deleting: [], checkpoint: first)
-    try store.applyAppleHealthBatch(.weights([imported]), deleting: [], checkpoint: first)
-    #expect(try store.bodyMeasurements().count == 2)
+    try store.applyAppleHealthBatch(.workouts([sample]), deleting: [], checkpoint: first)
+    try store.applyAppleHealthBatch(.workouts([sample]), deleting: [], checkpoint: first)
+    #expect(try store.movements().map(\.id) == [importedID])
 
-    try store.applyAppleHealthBatch(.weights([]), deleting: [importedID, manual.id], checkpoint: second)
-    #expect(try store.bodyMeasurements().map(\.id) == [manual.id])
-    #expect(try store.appleHealthCheckpoint(for: .weight)?.anchorData == second.anchorData)
+    try store.applyAppleHealthBatch(.workouts([]), deleting: [importedID], checkpoint: second)
+    #expect(try store.movements().isEmpty)
+    #expect(try store.appleHealthCheckpoint(for: .workout)?.anchorData == second.anchorData)
 }
 
-@Test func aFailedHealthKitBatchCanRetryFromTheLastSuccessfulAnchor() throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+@Test func aFailedHealthKitBatchRollsBackToTheLastSuccessfulAnchor() throws {
+    let (store, directory) = try makeStore()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let store = try HealthStore(databaseURL: directory.appending(path: "rhythm.sqlite"))
-    let id = UUID()
-    let good = BodyMeasurement(id: id, timestamp: .now, kind: .weight, value: 71, source: .healthkit, hkUUID: id)
-    let invalid = BodyMeasurement(timestamp: .now, kind: .weight, value: 72)
-    let initial = AppleHealthCheckpoint(startDate: .now, anchorData: Data([1]))
+
+    let now = try Date.ISO8601FormatStyle().parse("2026-04-20T09:00:00Z")
+    let good = AppleHealthWorkoutSample(
+        id: UUID(),
+        startedAt: now,
+        durationSeconds: 35 * 60,
+        activityType: .walking
+    )
+    let invalid = AppleHealthWorkoutSample(
+        id: UUID(),
+        startedAt: now,
+        durationSeconds: -1,
+        activityType: .walking
+    )
+    let initial = AppleHealthCheckpoint(startDate: now, anchorData: Data([1]))
     let next = AppleHealthCheckpoint(startDate: initial.startDate, anchorData: Data([2]))
-    try store.applyAppleHealthBatch(.weights([]), deleting: [], checkpoint: initial)
+    try store.applyAppleHealthBatch(.workouts([]), deleting: [], checkpoint: initial)
 
     #expect(throws: (any Error).self) {
-        try store.applyAppleHealthBatch(.weights([good, invalid]), deleting: [], checkpoint: next)
+        try store.applyAppleHealthBatch(.workouts([good, invalid]), deleting: [], checkpoint: next)
     }
-    #expect(try store.bodyMeasurements().isEmpty)
-    #expect(try store.appleHealthCheckpoint(for: .weight)?.anchorData == initial.anchorData)
+    #expect(try store.movements().isEmpty)
+    #expect(try store.appleHealthCheckpoint(for: .workout)?.anchorData == initial.anchorData)
 
-    try store.applyAppleHealthBatch(.weights([good]), deleting: [], checkpoint: next)
-    #expect(try store.bodyMeasurements().map(\.id) == [good.id])
-    #expect(try store.appleHealthCheckpoint(for: .weight)?.anchorData == next.anchorData)
-}
-
-@Test func sameDayWeightPrefersManualAndThenTheEarliestAppleHealthReading() throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let store = try HealthStore(databaseURL: directory.appending(path: "rhythm.sqlite"))
-    let midnight = Calendar.current.startOfDay(for: .now)
-    let morningID = UUID()
-    let afternoonID = UUID()
-    let morning = BodyMeasurement(
-        id: morningID, timestamp: midnight.addingTimeInterval(8 * 3_600), kind: .weight,
-        value: 72, source: .healthkit, hkUUID: morningID
-    )
-    let afternoon = BodyMeasurement(
-        id: afternoonID, timestamp: midnight.addingTimeInterval(16 * 3_600), kind: .weight,
-        value: 73, source: .healthkit, hkUUID: afternoonID
-    )
-    let anchor = AppleHealthCheckpoint(startDate: midnight, anchorData: Data([1]))
-    try store.applyAppleHealthBatch(.weights([afternoon, morning]), deleting: [], checkpoint: anchor)
-    #expect(try store.weightTrend().map(\.kilograms) == [72])
-
-    let noon = BodyMeasurement(timestamp: midnight.addingTimeInterval(12 * 3_600), kind: .weight, value: 71)
-    try store.saveBodyMeasurement(noon)
-    #expect(try store.weightTrend().map(\.kilograms) == [71])
-}
-
-@Test func overlappingWorkoutsKeepHealthKitMetricsAndTheManualNote() throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let store = try HealthStore(databaseURL: directory.appending(path: "rhythm.sqlite"))
-    let date = Date()
-    let sampleID = UUID()
-    let matched = Movement(timestamp: date.addingTimeInterval(-30 * 60), activity: "Walking", note: "Park")
-    let separate = Movement(timestamp: date.addingTimeInterval(31 * 60), activity: "Cycling")
-    try store.saveMovement(matched)
-    try store.saveMovement(separate)
-    let imported = Movement(
-        id: sampleID, timestamp: date, activity: "Hiking", durationSeconds: 3000,
-        distanceMeters: 5000, source: .healthkit, hkUUID: sampleID
-    )
-    let anchor = AppleHealthCheckpoint(startDate: date, anchorData: Data([1]))
-    try store.applyAppleHealthBatch(.workouts([imported]), deleting: [], checkpoint: anchor)
-
-    let visible = try store.movements()
-    #expect(visible.map(\.id) == [separate.id, sampleID])
-    let merged = try #require(visible.last)
-    #expect(merged.note == "Park")
-    #expect(merged.activity == "Hiking")
-    #expect(merged.durationSeconds == 3000)
-    #expect(merged.distanceMeters == 5000)
-
-    try store.applyAppleHealthBatch(.workouts([]), deleting: [sampleID], checkpoint: anchor)
-    #expect(try store.movements().map(\.id) == [separate.id, matched.id])
-}
-
-@Test func importedStateOfMindRetainsItsLabelsAndAssociations() throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let store = try HealthStore(databaseURL: directory.appending(path: "rhythm.sqlite"))
-    let date = Date()
-    let state = StateOfMind(
-        hkUUID: UUID(), timestamp: date, kind: 2, valence: 0.6,
-        classification: 6, labels: [7, 8], associations: [8]
-    )
-    try store.applyAppleHealthBatch(
-        .statesOfMind([state]), deleting: [],
-        checkpoint: AppleHealthCheckpoint(startDate: date, anchorData: Data([1]))
-    )
-    let persisted = try #require(store.statesOfMind(from: .distantPast, until: .distantFuture).first)
-    #expect(persisted.valence == 0.6)
-    #expect(persisted.feeling == "Pleasant")
-    #expect(persisted.labels == ["Calm", "Content"])
-    #expect(persisted.associations == ["Health"])
+    try store.applyAppleHealthBatch(.workouts([good]), deleting: [], checkpoint: next)
+    #expect(try store.movements().map(\.id) == [good.id])
+    #expect(try store.appleHealthCheckpoint(for: .workout)?.anchorData == next.anchorData)
 }

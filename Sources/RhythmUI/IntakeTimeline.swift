@@ -5,123 +5,149 @@ import SwiftUI
 struct IntakeTimeline: View {
     let store: HealthStore
     let day: DateInterval
+    var title: String = "Today’s Log"
+    var emptyMessage: String = "Nothing logged today."
+    var onOpenPastDays: (() -> Void)? = nil
 
-    @State private var transitions: [PhaseTransition] = []
     @State private var intakes: [Intake] = []
-    @State private var selection: Intake?
+    @State private var urges: [Urge] = []
+    @State private var selectedIntake: Intake?
+    @State private var selectedUrge: Urge?
     @State private var loadFailed = false
-    @State private var showQueueError = false
+
+    private enum DayLogEntry: Identifiable {
+        case intake(Intake)
+        case urge(Urge)
+
+        var id: String {
+            switch self {
+            case .intake(let intake): "intake-\(intake.id.uuidString)"
+            case .urge(let urge): "urge-\(urge.id.uuidString)"
+            }
+        }
+
+        var occurredAt: Date {
+            switch self {
+            case .intake(let intake): intake.occurredAt
+            case .urge(let urge): urge.occurredAt
+            }
+        }
+    }
+
+    private var entries: [DayLogEntry] {
+        let combined: [DayLogEntry] = intakes.map(DayLogEntry.intake) + urges.map(DayLogEntry.urge)
+        return combined.sorted { lhs, rhs in
+            if lhs.occurredAt != rhs.occurredAt {
+                return lhs.occurredAt < rhs.occurredAt
+            }
+            return lhs.id < rhs.id
+        }
+    }
 
     var body: some View {
         JournalCard {
-            Text("Intake Timeline")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Text(title)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let onOpenPastDays {
+                    Button("Past days", action: onOpenPastDays)
+                        .font(.subheadline)
+                        .accessibilityIdentifier("open-day-log")
+                }
+            }
             if loadFailed {
-                Text("Intake couldn’t be loaded.")
+                Text("Entries couldn’t be loaded.")
                     .foregroundStyle(.secondary)
-            } else if intakes.isEmpty {
-                Text("No Intake logged today.")
+            } else if entries.isEmpty {
+                Text(emptyMessage)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(intakes) { intake in
+                ForEach(entries) { entry in
                     Divider()
-                    VStack(alignment: .leading, spacing: 5) {
+                    switch entry {
+                    case .intake(let intake):
                         Button {
-                            selection = intake
+                            selectedIntake = intake
                         } label: {
                             intakeRow(intake)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityHint(intake.enrichmentStatus == .needsReview ? "Reviews extracted Intake" : "Edits this Intake")
+                        .accessibilityHint("Edits this Intake")
                         .accessibilityIdentifier("intake-row")
-                        .contextMenu {
-                            if intake.enrichmentStatus != .pending && intake.enrichmentStatus != .running {
-                                Button("Re-analyze on Mac") { reanalyze(intake) }
-                            }
+                    case .urge(let urge):
+                        Button {
+                            selectedUrge = urge
+                        } label: {
+                            urgeRow(urge)
                         }
-                        if intake.enrichmentStatus == .failed {
-                            HStack(spacing: 12) {
-                                Button("Retry on Mac") { reanalyze(intake) }
-                                Button("Edit manually") { selection = intake }
-                            }
-                            .buttonStyle(.borderless)
-                            .font(.caption)
-                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Edits this Urge")
+                        .accessibilityIdentifier("urge-row")
                     }
                 }
             }
         }
         .task(id: day) {
-            do {
-                for try await update in store.intakeUpdates(in: day) {
-                    intakes = update
-                    loadFailed = false
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    await observeIntakes()
                 }
-            } catch is CancellationError {
-            } catch {
-                loadFailed = true
+                group.addTask {
+                    await observeUrges()
+                }
             }
         }
-        .task {
-            do {
-                for try await update in store.phaseTransitionUpdates() { transitions = update }
-            } catch is CancellationError {
-            } catch {
-                transitions = []
-            }
-        }
-        .sheet(item: $selection) { intake in
+        .sheet(item: $selectedIntake) { intake in
             NavigationStack {
                 IntakeEditSheet(store: store, intake: intake) {
-                    selection = nil
+                    selectedIntake = nil
                 }
             }
         }
-        .alert("Intake couldn’t be queued", isPresented: $showQueueError) {
-            Button("OK", role: .cancel) {}
+        .sheet(item: $selectedUrge) { urge in
+            NavigationStack {
+                UrgeEditSheet(store: store, urge: urge) {
+                    selectedUrge = nil
+                }
+            }
         }
     }
 
-    private func reanalyze(_ intake: Intake) {
+    private func observeIntakes() async {
         do {
-            try store.requestIntakeEnrichment(id: intake.id)
+            for try await update in store.intakeUpdates(in: day) {
+                intakes = update
+                loadFailed = false
+            }
+        } catch is CancellationError {
         } catch {
-            showQueueError = true
+            loadFailed = true
+        }
+    }
+
+    private func observeUrges() async {
+        do {
+            for try await update in store.urgeUpdates(in: day) {
+                urges = update
+                loadFailed = false
+            }
+        } catch is CancellationError {
+        } catch {
+            loadFailed = true
         }
     }
 
     private func intakeRow(_ intake: Intake) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            if let photoID = intake.photoID {
-                TimelineIntakePhoto(store: store, photoID: photoID, fallbackIcon: intake.kind.icon)
-            } else {
-                Image(systemName: intake.kind.icon)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(intake.title)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(intake.portionRating.title)
                     .font(.subheadline.weight(.semibold))
-                if let status = enrichmentLabel(intake.enrichmentStatus) {
-                    Text(status)
-                        .font(.caption)
+                if let note = intake.note, !note.isEmpty {
+                    Text(note)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
-                }
-                let phase = PhaseTransition.phase(at: intake.occurredAt, in: transitions)
-                if !intake.slipHabits(activePhase: phase).isEmpty {
-                    Text("Slip")
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.secondary.opacity(0.13), in: Capsule())
-                        .foregroundStyle(.secondary)
-                    if let context = intake.slipContext {
-                        Text(context)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
             Spacer()
@@ -134,75 +160,42 @@ struct IntakeTimeline: View {
         .contentShape(Rectangle())
     }
 
-    private func enrichmentLabel(_ status: EnrichmentStatus) -> String? {
-        switch status {
-        case .pending, .running: "Pending extraction"
-        case .needsReview: "Review · Confirm"
-        case .failed: "Extraction unavailable"
-        case .none, .confirmed: nil
-        }
-    }
-}
-
-private struct TimelineIntakePhoto: View {
-    let store: HealthStore
-    let photoID: UUID
-    let fallbackIcon: String
-
-    @State private var jpeg: Data?
-
-    var body: some View {
-        Group {
-            if let jpeg {
-                IntakePhotoImage(jpegData: jpeg, width: 50, height: 44)
-            } else {
-                Image(systemName: fallbackIcon)
+    private func urgeRow(_ urge: Urge) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(urge.cravedFood.isEmpty ? "Urge" : "Urge: \(urge.cravedFood)")
+                    .font(.subheadline.weight(.semibold))
+                Text("\(urge.trigger.title), \(urge.intensity)/5, \(urge.outcome.title)")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
             }
+            Spacer()
+            Text(urge.occurredAt, format: .dateTime.hour().minute())
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        .task(id: photoID) {
-            do {
-                for try await data in store.intakePhotoUpdates(id: photoID) {
-                    jpeg = data?.jpegData
-                }
-            } catch {
-                jpeg = nil
-            }
-        }
+        .frame(minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
-/// Reviewing an extracted Intake and editing a confirmed one share the Review screen.
 private struct IntakeEditSheet: View {
     let store: HealthStore
     let intake: Intake
     let onSaved: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var photo: Data?
     @State private var confirmDelete = false
     @State private var deleteFailed = false
 
     var body: some View {
-        IntakeReviewView(
+        ManualIntakeView(
             store: store,
-            review: IntakeComposerReview(
-                intake: intake,
-                shortRationale: intake.enrichmentRationale,
-                confidence: intake.enrichmentConfidence
-            ),
-            photoJPEG: photo,
-            selectedDish: false,
-            title: intake.enrichmentStatus == .needsReview ? "Review Intake" : "Edit Intake",
+            prefill: intake,
+            title: "Edit Intake",
             onRequestDelete: { confirmDelete = true },
             onSaved: onSaved
         )
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                SheetActionButton("Cancel", .dismiss) { dismiss() }
-                    .accessibilityIdentifier("close-edit")
-            }
             #if os(macOS)
             ToolbarItem(placement: .destructiveAction) {
                 Button("Delete", role: .destructive) { confirmDelete = true }
@@ -225,10 +218,50 @@ private struct IntakeEditSheet: View {
         .alert("Intake couldn’t be deleted", isPresented: $deleteFailed) {
             Button("OK", role: .cancel) {}
         }
-        .task(id: intake.photoID) {
-            if let id = intake.photoID {
-                photo = try? store.intakePhoto(id: id)?.jpegData
+    }
+}
+
+private struct UrgeEditSheet: View {
+    let store: HealthStore
+    let urge: Urge
+    let onSaved: () -> Void
+    @State private var confirmDelete = false
+    @State private var deleteFailed = false
+
+    var body: some View {
+        LogUrgeView(
+            store: store,
+            prefill: urge,
+            title: "Edit Urge",
+            onRequestDelete: { confirmDelete = true },
+            onSaved: onSaved
+        )
+        .toolbar {
+            #if os(macOS)
+            ToolbarItem(placement: .destructiveAction) {
+                Button("Delete", role: .destructive) { confirmDelete = true }
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("delete-urge")
             }
+            #endif
+        }
+        .confirmationDialog("Delete this Urge?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                do {
+                    try store.deleteUrge(id: urge.id)
+                    onSaved()
+                } catch {
+                    deleteFailed = true
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if urge.linkedIntakeID != nil {
+                Text("Its linked Intake will remain in your log.")
+            }
+        }
+        .alert("Urge couldn’t be deleted", isPresented: $deleteFailed) {
+            Button("OK", role: .cancel) {}
         }
     }
 }

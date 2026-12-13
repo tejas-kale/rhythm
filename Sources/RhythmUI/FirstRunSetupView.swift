@@ -7,10 +7,10 @@ internal enum SetupCompletion {
         #if DEBUG
         if let testStore = ProcessInfo.processInfo.environment["RHYTHM_TEST_STORE"],
            UUID(uuidString: testStore) != nil {
-            return "healthTracker.onboardingCompleted.\(testStore)"
+            return "rhythm.v2.setupCompleted.\(testStore)"
         }
         #endif
-        return "healthTracker.onboardingCompleted"
+        return "rhythm.v2.setupCompleted"
     }
 
     static var skipForTesting: Bool {
@@ -20,41 +20,50 @@ internal enum SetupCompletion {
         false
         #endif
     }
+
+    static var isTesting: Bool {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        return env["RHYTHM_SKIP_SETUP"] == "1" || env["RHYTHM_TEST_STORE"] != nil
+        #else
+        false
+        #endif
+    }
 }
 
 struct FirstRunSetupView: View {
-    private enum Step: CaseIterable {
-        #if os(iOS)
-        case health
-        #endif
-        case measurements, dietaryProfile, program, model
-    }
-
-    @Environment(\.calendar) private var calendar
     let store: HealthStore
     let finish: () -> Void
 
-    @State private var index = 0
-    @State private var metricSettings: MetricSettings?
-    @State private var unit: MeasurementUnit = .metric
-    @State private var height = ""
-    @State private var profile = ""
-    @State private var profileLoaded = false
-    @State private var program: ProgramStartConfiguration?
-    @State private var startDate = Date()
+    @State private var draft = TargetsDraft(from: .defaults())
     @State private var error: String?
     #if os(iOS)
     @State private var appleHealth = AppleHealthAccess.shared
-    @State private var includeHeight = true
     @State private var requestingAccess = false
     #endif
-
-    private var step: Step { Step.allCases[index] }
 
     var body: some View {
         NavigationStack {
             Form {
-                stepContent
+                TargetsFormSections(draft: $draft, identifierPrefix: "setup")
+
+                #if os(iOS)
+                Section("Apple Health") {
+                    Text("Read workouts from Apple Health to track your weekly Movement. If you skip or deny access, you can still use manual ticks.")
+                    if appleHealth.isAvailable {
+                        Button(
+                            appleHealth.hasRequestedAccess ? "Apple Health Connected" : "Connect Apple Health",
+                            action: requestHealthAccess
+                        )
+                        .disabled(requestingAccess)
+                        .accessibilityIdentifier("setup-connect-health")
+                        if requestingAccess { ProgressView("Requesting access…") }
+                    } else {
+                        Text("Apple Health isn’t available on this device.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                #endif
             }
             .formStyle(.grouped)
             .navigationTitle("Set Up Rhythm")
@@ -62,16 +71,14 @@ struct FirstRunSetupView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                if index > 0 {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Back") { index -= 1 }
-                    }
-                }
                 ToolbarItem(placement: .confirmationAction) {
-                    nextButton
+                    SheetActionButton("Finish setup", .confirm, action: saveAndFinish)
+                        #if os(iOS)
+                        .disabled(requestingAccess)
+                        #endif
+                        .accessibilityIdentifier("setup-finish")
                 }
             }
-            .task(id: step) { loadStep() }
             .alert("Setup couldn’t continue", isPresented: Binding(
                 get: { error != nil }, set: { if !$0 { error = nil } }
             )) {
@@ -81,159 +88,52 @@ struct FirstRunSetupView: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 475, idealWidth: 540, minHeight: 340)
+        .frame(minWidth: 475, idealWidth: 540, minHeight: 460)
         #endif
         .interactiveDismissDisabled()
     }
 
-    @ViewBuilder private var stepContent: some View {
-        switch step {
-        #if os(iOS)
-        case .health:
-            Section("Apple Health") {
-                Text("Read activity, weight and State of Mind from Apple Health.")
-                if appleHealth.isAvailable {
-                    Toggle("Pre-fill height when available", isOn: $includeHeight)
-                    Button("Continue with Apple Health", action: requestHealthAccess)
-                        .disabled(requestingAccess)
-                    if requestingAccess { ProgressView("Requesting access…") }
-                } else {
-                    Text("Apple Health isn’t available on this device.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-        #endif
-        case .measurements:
-            Section("Measurements") {
-                if metricSettings != nil {
-                    HeightAndUnitsFields(unit: $unit, heightText: $height)
-                    Text("Height is optional. It’s used to show your Waist-to-Height Ratio.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Button("Load measurement settings again", action: loadStep)
-                }
-            }
-        case .dietaryProfile:
-            Section("Dietary Profile") {
-                if profileLoaded {
-                    TextField("Dietary Profile", text: $profile, axis: .vertical)
-                        .lineLimit(4...8)
-                        .accessibilityIdentifier("setup-dietary-profile")
-                    Text("This helps the local model recognize familiar dishes and ingredients.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Button("Load Dietary Profile again", action: loadStep)
-                }
-            }
-        case .program:
-            Section("Program") {
-                if let program {
-                    if program.canEditStartDate {
-                        DatePicker("Phase 1 start date", selection: $startDate, displayedComponents: .date)
-                            .accessibilityIdentifier("setup-program-start")
-                    } else {
-                        LabeledContent("Current Phase", value: program.program.phaseTitle)
-                        LabeledContent("Start date", value: program.program.startedAt.formatted(date: .abbreviated, time: .omitted))
-                    }
-                } else {
-                    Button("Load Program again", action: loadStep)
-                }
-            }
-        case .model:
-            Section("Local model") {
-                Text("Download a model for on-device Intake extraction and Weekly Reviews, or set it up later.")
-                NavigationLink("On-Device Model") { ModelSettingsView() }
-                    .accessibilityIdentifier("setup-model-settings")
-            }
-        }
-    }
-
-    @ViewBuilder private var nextButton: some View {
-        switch step {
-        #if os(iOS)
-        case .health:
-            Button("Skip", action: advance)
-                .disabled(requestingAccess)
-                .accessibilityIdentifier("setup-skip-health")
-        #endif
-        case .model:
-            SheetActionButton("Finish setup", .confirm, action: finish)
-                .accessibilityIdentifier("setup-finish")
-        default:
-            Button("Continue", action: saveAndAdvance)
-                .disabled(!canContinue)
-                .accessibilityIdentifier("setup-next")
-        }
-    }
-
-    private var canContinue: Bool {
-        switch step {
-        case .measurements: metricSettings != nil && HeightAndUnitsFields.isValid(height)
-        case .dietaryProfile: profileLoaded
-        case .program: program != nil
-        default: true
-        }
-    }
-
-    private func loadStep() {
+    private func saveAndFinish() {
+        let now = Date()
         do {
-            switch step {
-            case .measurements:
-                let settings = try store.metricSettings()
-                metricSettings = settings
-                unit = settings.unit
-                height = HeightAndUnitsFields.displayHeight(settings)
-            case .dietaryProfile:
-                profile = try store.dietaryProfile().text
-                profileLoaded = true
-            case .program:
-                let stored = try store.programStartConfiguration()
-                program = stored
-                startDate = stored.program.startedAt
-            default:
-                break
-            }
+            try store.updateTargets(
+                minIntakesPerDay: draft.minIntakes,
+                maxIntakesPerDay: draft.maxIntakes,
+                fastingPassHours: draft.fastingPassHours,
+                fastingStretchHours: draft.fastingStretchHours,
+                weeklyHomeWorkouts: draft.weeklyHomeWorkouts,
+                weeklyBriskWalks: draft.weeklyBriskWalks,
+                portionRule: draft.portionRule,
+                effectiveFrom: now,
+                createdAt: now
+            )
+            #if os(iOS)
+            requestEveningReminderAuthorizationIfNeeded()
+            #endif
+            finish()
         } catch {
-            self.error = "The setup information couldn’t be loaded."
+            self.error = "Your Targets couldn’t be saved. Try again."
         }
     }
-
-    private func saveAndAdvance() {
-        do {
-            switch step {
-            case .measurements:
-                var settings = try store.metricSettings()
-                settings.unit = unit
-                settings.heightCm = HeightAndUnitsFields.metricHeight(height, unit: unit)
-                try store.saveMetricSettings(settings)
-            case .dietaryProfile:
-                try store.saveDietaryProfile(text: profile)
-            case .program:
-                if program?.canEditStartDate == true {
-                    do { try store.setInitialProgramStart(startDate, calendar: calendar) }
-                    catch ProgramSetupError.programHasProgressed { loadStep() }
-                }
-            default:
-                break
-            }
-            advance()
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
-    private func advance() { index += 1 }
 
     #if os(iOS)
+    private func requestEveningReminderAuthorizationIfNeeded() {
+        guard !SetupCompletion.isTesting else { return }
+        let nudges = NudgeCoordinator.shared
+        guard nudges.preferences.isEnabled else { return }
+        Task {
+            await nudges.refreshAuthorization()
+            guard nudges.authorization == .notDetermined else { return }
+            try? await nudges.requestAuthorization()
+        }
+    }
+
     private func requestHealthAccess() {
         requestingAccess = true
         Task {
             defer { requestingAccess = false }
             do {
-                try await appleHealth.requestAccess(includeHeight: includeHeight)
-                advance()
+                try await appleHealth.requestAccess()
             } catch {
                 self.error = "Apple Health access couldn’t be requested. You can continue without it."
             }

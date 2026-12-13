@@ -27,10 +27,7 @@ final class MacHealthDataExportController: Equatable {
         Task {
             defer { isExporting = false }
             do {
-                message = try await MacHealthDataExport.save(
-                    store: store,
-                    includePhotos: UserDefaults.standard.bool(forKey: HealthDataExportPreferences.includePhotos)
-                )
+                try await MacHealthDataExport.save(store: store)
             } catch is CancellationError {
             } catch {
                 message = "Couldn’t export your data. \(error.localizedDescription)"
@@ -86,21 +83,20 @@ struct MacHealthDataLifecycle: ViewModifier {
 
 @MainActor
 enum MacHealthDataExport {
-    static func save(store: HealthStore, includePhotos: Bool) async throws -> String? {
+    static func save(store: HealthStore) async throws {
         let exporter = HealthDataExporter(store: store)
-        let artifact = try await exporter.prepare(includePhotos: includePhotos)
+        let artifact = try await exporter.prepare()
         defer { Task.detached(priority: .utility) { try? artifact.discard() } }
 
         let panel = NSSavePanel()
         panel.nameFieldStringValue = artifact.url.lastPathComponent
-        panel.allowedContentTypes = [includePhotos ? .zip : UTType(filenameExtension: "sqlite") ?? .data]
+        panel.allowedContentTypes = [UTType(filenameExtension: "sqlite") ?? .data]
         panel.canCreateDirectories = true
-        guard await panel.begin() == .OK, let destination = panel.url else { return nil }
+        guard await panel.begin() == .OK, let destination = panel.url else { return }
 
         let accessed = destination.startAccessingSecurityScopedResource()
         defer { if accessed { destination.stopAccessingSecurityScopedResource() } }
         try await exporter.save(artifact, to: destination)
-        return HealthDataExportPreferences.photoNotice(for: artifact.manifest)
     }
 }
 

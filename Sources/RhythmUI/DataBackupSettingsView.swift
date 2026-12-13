@@ -9,9 +9,7 @@ import UIKit
 public struct DataBackupSettingsView: View {
     private let store: HealthStore
 
-    @AppStorage(HealthDataExportPreferences.includePhotos) private var includePhotos = false
     @State private var isExporting = false
-    @State private var notice: String?
     @State private var failure: String?
     #if os(iOS)
     @State private var shareArtifact: HealthDataExportArtifact?
@@ -25,8 +23,6 @@ public struct DataBackupSettingsView: View {
     public var body: some View {
         Form {
             Section {
-                Toggle("Include meal photos", isOn: $includePhotos)
-                    .accessibilityIdentifier("export-include-photos")
                 Button {
                     Task { await export() }
                 } label: {
@@ -38,11 +34,6 @@ public struct DataBackupSettingsView: View {
                 }
                 .disabled(isExporting)
                 .accessibilityIdentifier("export-health-data")
-                if let notice {
-                    Text(notice)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
                 if let failure {
                     Text(failure)
                         .font(.caption)
@@ -51,7 +42,7 @@ public struct DataBackupSettingsView: View {
             } header: {
                 Text("Export")
             } footer: {
-                Text(includePhotos ? "Exports a ZIP with SQLite and available Meal photos." : "Exports a stand-alone SQLite database.")
+                Text("Exports a stand-alone SQLite database.")
             }
             #if os(macOS)
             MacBackupSettingsSection(store: store)
@@ -73,16 +64,14 @@ public struct DataBackupSettingsView: View {
     private func export() async {
         guard !isExporting else { return }
         isExporting = true
-        notice = nil
         failure = nil
         defer { isExporting = false }
         do {
             #if os(macOS)
-            notice = try await MacHealthDataExport.save(store: store, includePhotos: includePhotos)
+            try await MacHealthDataExport.save(store: store)
             #else
-            let artifact = try await HealthDataExporter(store: store).prepare(includePhotos: includePhotos)
+            let artifact = try await HealthDataExporter(store: store).prepare()
             shareArtifact = artifact
-            notice = HealthDataExportPreferences.photoNotice(for: artifact.manifest)
             isSharing = true
             #endif
         } catch is CancellationError {
@@ -98,17 +87,6 @@ public struct DataBackupSettingsView: View {
         Task.detached(priority: .utility) { try? artifact?.discard() }
     }
     #endif
-}
-
-enum HealthDataExportPreferences {
-    static let includePhotos = "healthTracker.export.includePhotos"
-
-    static func photoNotice(for manifest: HealthDataExportManifest?) -> String? {
-        guard let missing = manifest?.missingPhotoIds.count, missing > 0 else { return nil }
-        return missing == 1
-            ? "One Meal photo was unavailable and is listed in the ZIP manifest."
-            : "\(missing) Meal photos were unavailable and are listed in the ZIP manifest."
-    }
 }
 
 #if os(iOS)

@@ -1,6 +1,9 @@
 import Foundation
 import RhythmCore
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 #if os(macOS)
 struct MacSettingsView: View {
@@ -8,18 +11,6 @@ struct MacSettingsView: View {
 
     var body: some View {
         TabView {
-            Tab("Program", systemImage: "calendar") {
-                ProgramSettingsView(store: store)
-            }
-            Tab("Dietary Profile", systemImage: "leaf") {
-                DietaryProfileSettingsView(store: store)
-            }
-            Tab("Measurements", systemImage: "ruler") {
-                MeasurementSettingsDestination(store: store)
-            }
-            Tab("Model", systemImage: "cpu") {
-                ModelSettingsView()
-            }
             Tab("Data & Backup", systemImage: "externaldrive") {
                 DataBackupSettingsView(store: store)
             }
@@ -33,30 +24,25 @@ struct MacSettingsView: View {
 struct RhythmSettingsView: View {
     let store: HealthStore
 
+    @State private var loaded = TargetsDraft(from: .defaults())
+    @State private var draft = TargetsDraft(from: .defaults())
+    @State private var savedToday = false
+    @State private var saveError: String?
+
+    private var hasChanges: Bool {
+        draft.normalized != loaded.normalized
+    }
+
     var body: some View {
         Form {
-            Section("Journal") {
-                NavigationLink {
-                    ProgramSettingsView(store: store)
-                } label: {
-                    Label("Program", systemImage: "calendar")
-                }
-                .accessibilityIdentifier("settings-program")
-                NavigationLink {
-                    DietaryProfileSettingsView(store: store)
-                } label: {
-                    Label("Dietary Profile", systemImage: "leaf")
-                }
-                .accessibilityIdentifier("settings-dietary-profile")
-                NavigationLink {
-                    MeasurementSettingsDestination(store: store)
-                } label: {
-                    Label("Measurements & Movement", systemImage: "ruler")
-                }
-                .accessibilityIdentifier("settings-measurements")
-            }
+            TargetsFormSections(
+                draft: $draft,
+                eatingRhythmFooter: savedToday
+                    ? "Saved from today onward. Past days keep the Targets they were judged against."
+                    : "Changes apply from today onward. Past days keep the Targets they were judged against."
+            )
+
             Section("On this device") {
-                #if os(iOS)
                 NavigationLink {
                     AppleHealthSettingsView()
                 } label: {
@@ -64,18 +50,11 @@ struct RhythmSettingsView: View {
                 }
                 .accessibilityIdentifier("settings-apple-health")
                 NavigationLink {
-                    NudgeSettingsView()
+                    EveningReminderSettingsView()
                 } label: {
-                    Label("Nudges", systemImage: "bell")
+                    Label("Evening reminder", systemImage: "bell")
                 }
-                .accessibilityIdentifier("settings-nudges")
-                #endif
-                NavigationLink {
-                    ModelSettingsView()
-                } label: {
-                    Label("On-Device Model", systemImage: "cpu")
-                }
-                .accessibilityIdentifier("settings-mlx-models")
+                .accessibilityIdentifier("settings-reminder")
                 NavigationLink {
                     DataBackupSettingsView(store: store)
                 } label: {
@@ -86,219 +65,130 @@ struct RhythmSettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Settings")
-    }
-}
-#endif
-
-private struct ProgramSettingsView: View {
-    @Environment(\.calendar) private var calendar
-    let store: HealthStore
-    @State private var configuration: ProgramStartConfiguration?
-    @State private var startDate = Date()
-    @State private var failure: String?
-
-    var body: some View {
-        Form {
-            if let configuration {
-                let program = configuration.program
-                Section("Program") {
-                    LabeledContent("Current Phase", value: program.phaseTitle)
-                    if configuration.canEditStartDate {
-                        DatePicker("Start date", selection: $startDate, displayedComponents: .date)
-                            .accessibilityIdentifier("program-settings-start")
-                        Button("Save start date", action: saveStartDate)
-                            .disabled(calendar.isDate(startDate, inSameDayAs: program.startedAt))
-                    } else {
-                        LabeledContent("Start date", value: program.startedAt.formatted(date: .abbreviated, time: .omitted))
-                    }
-                }
-                Section("Progression") {
-                    ProgramProgressionView(store: store, program: program, date: Date())
-                }
-            } else if failure == nil {
-                ProgressView("Loading Program…")
-            }
-            if let failure {
-                Text(failure).foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-        #if os(iOS)
-        .navigationTitle("Program")
-        #endif
-        .task {
-            do {
-                for try await _ in store.programUpdates() {
-                    let updated = try store.programStartConfiguration()
-                    if configuration == nil || updated.program.startedAt != configuration?.program.startedAt {
-                        startDate = updated.program.startedAt
-                    }
-                    configuration = updated
-                    failure = nil
-                }
-            } catch is CancellationError {
-            } catch {
-                failure = "The Program couldn’t be loaded."
-            }
-        }
-    }
-
-    private func saveStartDate() {
-        do {
-            try store.setInitialProgramStart(startDate, calendar: calendar)
-            failure = nil
-        } catch { failure = error.localizedDescription }
-    }
-}
-
-private struct DietaryProfileSettingsView: View {
-    let store: HealthStore
-    @State private var draft = ""
-    @State private var saved: String?
-    @State private var failure: String?
-
-    var body: some View {
-        Form {
-            Section("Dietary Profile") {
-                TextField("Describe your usual foods", text: $draft, axis: .vertical)
-                    .lineLimit(4...10)
-                    .disabled(saved == nil)
-                    .accessibilityIdentifier("dietary-profile-text")
-                Button("Save Dietary Profile", action: save)
-                    .disabled(saved == nil || saved == draft)
-                    .accessibilityIdentifier("save-dietary-profile")
-            }
-            if let failure {
-                Text(failure).foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-        #if os(iOS)
-        .navigationTitle("Dietary Profile")
-        #endif
-        .task {
-            do {
-                for try await profile in store.dietaryProfileUpdates() {
-                    if saved == nil || draft == saved { draft = profile.text }
-                    saved = profile.text
-                }
-            } catch is CancellationError {
-            } catch {
-                failure = "The Dietary Profile couldn’t be loaded."
-            }
-        }
-    }
-
-    private func save() {
-        do {
-            try store.saveDietaryProfile(text: draft)
-            let profile = try store.dietaryProfile()
-            saved = profile.text
-            draft = profile.text
-            failure = nil
-        } catch { failure = error.localizedDescription }
-    }
-}
-
-private struct MeasurementSettingsDestination: View {
-    let store: HealthStore
-    @State private var settings: MetricSettings?
-    @State private var unavailable = false
-
-    var body: some View {
-        Group {
-            if let settings {
-                MeasurementSettingsForm(store: store, settings: settings)
-            } else if unavailable {
-                ContentUnavailableView("Measurements unavailable", systemImage: "ruler")
-            } else {
-                ProgressView("Loading measurements…")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                SheetActionButton("Save Targets", .confirm, action: saveTargets)
+                    .disabled(!hasChanges)
+                    .accessibilityIdentifier("settings-save-targets")
             }
         }
         .task {
-            do { settings = try store.metricSettings() }
-            catch { unavailable = true }
+            loadTargets()
+        }
+        .onChange(of: draft) { _, _ in
+            if hasChanges { savedToday = false }
+        }
+        .alert("Targets couldn’t be saved", isPresented: Binding(
+            get: { saveError != nil }, set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "")
         }
     }
-}
 
-private struct MeasurementSettingsForm: View {
-    let store: HealthStore
-    @State private var saved: MetricSettings
-    @State private var draft: MetricSettings
-    @State private var heightText: String
-    @State private var failure: String?
-
-    init(store: HealthStore, settings: MetricSettings) {
-        self.store = store
-        _saved = State(initialValue: settings)
-        _draft = State(initialValue: settings)
-        _heightText = State(initialValue: HeightAndUnitsFields.displayHeight(settings))
+    private func loadTargets() {
+        let current = (try? store.targets(for: Date())) ?? .defaults()
+        let currentDraft = TargetsDraft(from: current)
+        loaded = currentDraft
+        draft = currentDraft
     }
 
-    var body: some View {
-        Form {
-            Section("Body Measurements") {
-                HeightAndUnitsFields(unit: $draft.unit, heightText: $heightText)
-            }
-            Section("Movement targets") {
-                Stepper(value: $draft.dailyStepTarget, in: 100...100_000, step: 100) {
-                    LabeledContent("Daily steps", value: draft.dailyStepTarget.formatted())
-                }
-                Stepper(value: $draft.weeklyWorkoutTarget, in: 1...99) {
-                    LabeledContent("Weekly workouts", value: draft.weeklyWorkoutTarget.formatted())
-                }
-            }
-            Section {
-                Button("Save Measurements", action: save)
-                    .disabled(!canSave || !hasChanges)
-            }
-            if let failure {
-                Text(failure).foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-        #if os(iOS)
-        .navigationTitle("Measurements & Movement")
-        #endif
-    }
-
-    private var pendingSettings: MetricSettings {
-        var updated = draft
-        updated.heightCm = HeightAndUnitsFields.metricHeight(heightText, unit: draft.unit)
-        return updated
-    }
-
-    private var canSave: Bool {
-        HeightAndUnitsFields.isValid(heightText)
-    }
-
-    private var hasChanges: Bool {
-        let updated = pendingSettings
-        return updated.unit != saved.unit
-            || updated.heightCm != saved.heightCm
-            || updated.dailyStepTarget != saved.dailyStepTarget
-            || updated.weeklyWorkoutTarget != saved.weeklyWorkoutTarget
-    }
-
-    private func save() {
-        let updated = pendingSettings
+    private func saveTargets() {
+        let now = Date()
         do {
-            try store.saveMetricSettings(updated)
-            saved = updated
-            draft = updated
-            heightText = HeightAndUnitsFields.displayHeight(updated)
-            failure = nil
+            let saved = try store.updateTargets(
+                minIntakesPerDay: draft.minIntakes,
+                maxIntakesPerDay: draft.maxIntakes,
+                fastingPassHours: draft.fastingPassHours,
+                fastingStretchHours: draft.fastingStretchHours,
+                weeklyHomeWorkouts: draft.weeklyHomeWorkouts,
+                weeklyBriskWalks: draft.weeklyBriskWalks,
+                portionRule: draft.portionRule,
+                effectiveFrom: now,
+                createdAt: now
+            )
+            let savedDraft = TargetsDraft(from: saved)
+            loaded = savedDraft
+            draft = savedDraft
+            savedToday = true
         } catch {
-            failure = "Couldn’t save. \(error.localizedDescription)"
+            saveError = "Your Targets couldn’t be saved. Try again."
         }
     }
 }
 
-#if os(iOS)
+private struct EveningReminderSettingsView: View {
+    @Environment(\.calendar) private var calendar
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var nudges = NudgeCoordinator.shared
+    @State private var authorizationError = false
+
+    var body: some View {
+        Form {
+            switch nudges.authorization {
+            case .notDetermined:
+                Section {
+                    Button("Allow Notifications") {
+                        Task {
+                            do { try await nudges.requestAuthorization() }
+                            catch { authorizationError = true }
+                        }
+                    }
+                    .accessibilityIdentifier("allow-reminder-notifications")
+                }
+            case .denied:
+                Section {
+                    Text("Notifications are turned off in iPhone Settings.")
+                        .foregroundStyle(.secondary)
+                    Button("Open iPhone Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        }
+                    }
+                }
+            default:
+                EmptyView()
+            }
+
+            Section {
+                Toggle("Evening reminder", isOn: Binding(
+                    get: { nudges.preferences.isEnabled },
+                    set: { nudges.setEnabled($0) }
+                ))
+                .accessibilityIdentifier("evening-reminder-toggle")
+
+                if nudges.preferences.isEnabled {
+                    DatePicker(
+                        "Time",
+                        selection: Binding(
+                            get: { nudges.preferences.time.date(on: Date(), calendar: calendar) ?? Date() },
+                            set: { nudges.setTime(NudgeClockTime($0, calendar: calendar)) }
+                        ),
+                        displayedComponents: .hourAndMinute
+                    )
+                    .accessibilityIdentifier("evening-reminder-time")
+                }
+            } footer: {
+                Text("Sends one reminder at this time if you haven’t logged an Intake that day.")
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Evening reminder")
+        .task(id: scenePhase) {
+            if scenePhase == .active {
+                await nudges.refreshAuthorization()
+            }
+        }
+        .alert("Notifications couldn’t be enabled", isPresented: $authorizationError) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+}
+
 private struct AppleHealthSettingsView: View {
     @State private var access = AppleHealthAccess.shared
-    @State private var includeHeight = true
     @State private var requesting = false
     @State private var failure = false
 
@@ -306,7 +196,6 @@ private struct AppleHealthSettingsView: View {
         Form {
             Section {
                 if access.isAvailable {
-                    Toggle("Pre-fill height when available", isOn: $includeHeight)
                     Button(access.hasRequestedAccess ? "Review Apple Health access" : "Request Apple Health access", action: request)
                         .disabled(requesting)
                     if access.hasRequestedAccess {
@@ -321,7 +210,7 @@ private struct AppleHealthSettingsView: View {
                     Text("Apple Health isn’t available on this device.")
                 }
             } footer: {
-                Text("Rhythm reads the data you choose to share in Apple Health.")
+                Text("Rhythm reads the workouts you choose to share in Apple Health.")
             }
         }
         .formStyle(.grouped)
@@ -335,9 +224,80 @@ private struct AppleHealthSettingsView: View {
         requesting = true
         Task {
             defer { requesting = false }
-            do { try await access.requestAccess(includeHeight: includeHeight) }
+            do { try await access.requestAccess() }
             catch { failure = true }
         }
     }
 }
 #endif
+
+struct TargetsDraft: Equatable {
+    var minIntakes: Int
+    var maxIntakes: Int
+    var fastingPassHours: Int
+    var fastingStretchHours: Int
+    var weeklyHomeWorkouts: Int
+    var weeklyBriskWalks: Int
+    var portionRule: String
+
+    init(from targets: Targets) {
+        let clampedMax = min(max(targets.maxIntakesPerDay, 1), 10)
+        let clampedMin = min(max(targets.minIntakesPerDay, 1), clampedMax)
+        let clampedStretch = min(max(targets.fastingStretchHours, 8), 24)
+        let clampedPass = min(max(targets.fastingPassHours, 8), clampedStretch)
+        self.minIntakes = clampedMin
+        self.maxIntakes = clampedMax
+        self.fastingPassHours = clampedPass
+        self.fastingStretchHours = clampedStretch
+        self.weeklyHomeWorkouts = min(max(targets.weeklyHomeWorkouts, 0), 14)
+        self.weeklyBriskWalks = min(max(targets.weeklyBriskWalks, 0), 14)
+        self.portionRule = targets.portionRule
+    }
+
+    var normalized: TargetsDraft {
+        var copy = self
+        copy.portionRule = portionRule.trimmingCharacters(in: .whitespacesAndNewlines)
+        return copy
+    }
+}
+
+struct TargetsFormSections: View {
+    @Binding var draft: TargetsDraft
+    var eatingRhythmFooter: String? = nil
+    var identifierPrefix: String = "settings"
+
+    var body: some View {
+        Section {
+            Stepper("Minimum Intakes: \(draft.minIntakes)", value: $draft.minIntakes, in: 1...draft.maxIntakes)
+                .accessibilityIdentifier("\(identifierPrefix)-min-intakes")
+            Stepper("Maximum Intakes: \(draft.maxIntakes)", value: $draft.maxIntakes, in: draft.minIntakes...10)
+                .accessibilityIdentifier("\(identifierPrefix)-max-intakes")
+            Stepper("Fasting Window pass: \(draft.fastingPassHours) h", value: $draft.fastingPassHours, in: 8...draft.fastingStretchHours)
+                .accessibilityIdentifier("\(identifierPrefix)-fasting-pass")
+            Stepper("Fasting Window stretch: \(draft.fastingStretchHours) h", value: $draft.fastingStretchHours, in: draft.fastingPassHours...24)
+                .accessibilityIdentifier("\(identifierPrefix)-fasting-stretch")
+        } header: {
+            Text("Eating rhythm")
+        } footer: {
+            if let eatingRhythmFooter {
+                Text(eatingRhythmFooter)
+            }
+        }
+
+        Section {
+            TextField("e.g. One normal plate, no seconds", text: $draft.portionRule)
+                .accessibilityIdentifier("\(identifierPrefix)-portion-rule")
+        } header: {
+            Text("Portion Rule")
+        } footer: {
+            Text("Shown next to the Portion Rating buttons whenever you log eating.")
+        }
+
+        Section("Weekly Movement") {
+            Stepper("Home Workouts: \(draft.weeklyHomeWorkouts)", value: $draft.weeklyHomeWorkouts, in: 0...14)
+                .accessibilityIdentifier("\(identifierPrefix)-home-workouts")
+            Stepper("Brisk Walks: \(draft.weeklyBriskWalks)", value: $draft.weeklyBriskWalks, in: 0...14)
+                .accessibilityIdentifier("\(identifierPrefix)-brisk-walks")
+        }
+    }
+}
