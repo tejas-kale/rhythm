@@ -1,88 +1,59 @@
 # Rhythm
 
-Personal metabolic health and habit-tracking domain built around a four-phase progressive program (Dr. Jason Fung & Prof. Tim Spector) and ongoing maintenance.
+A personal eating rhythm, urge, and weekly movement tracking domain for a single user.
 
 ## Language
 
-### Program & Progression
-
-**Program**:
-The user's ongoing metabolic health journey, consisting of four progressive Phases followed by Maintenance.
-_Avoid_: Plan, course, challenge
-
-**Phase**:
-One of the four progressive stages of the Program (Phases 1–4), each introducing a new Habit pillar while keeping prior pillars active; guided by a 7-day cadence but held or advanced at the user's discretion.
-_Avoid_: Week (when referring to a program stage rather than a 7-day calendar period), level, stage
-
-**Maintenance**:
-The steady-state mode entered after completing all four Phases, where all four Habit pillars remain active indefinitely, with optional fresh resets or temporary focus periods.
-_Avoid_: Post-program, Week 5+
-
-**Habit**:
-One of the four core metabolic practices introduced across the Program: eliminating liquid sugars, overnight fasting with zero snacking, replacing refined carbohydrates with whole foods and natural fats, and diversifying plant intake alongside daily fermented food.
-_Avoid_: Rule, goal, task
-
-### Tracking & Adherence
-
-**Daily Check-In**:
-A lightweight optional daily confirmation or override of active Habits for a calendar day—complementing signals automatically derived from logged Intake, read-only Apple Health State of Mind (`HKStateOfMind`), and optional Cravings (`Calm`/`Noticeable`/`Strong`) or a brief reflection note—distinguishing On-Target, Slip, and Unlogged days.
-_Avoid_: Daily log, review
-
-**Slip**:
-A neutral, factual record of an off-plan intake or habit break—optionally carrying situational context such as travel or social dining—that informs rolling consistency over logged days without resetting progress.
-_Avoid_: Failure, cheat, miss, violation
-
-**Weekly Review**:
-A saved, read-only Sunday synthesis of the completed Monday–Sunday week—covering active Habits, Slip context, Plant Species diversity, Movement, Weight Trend, and Phase readiness—written in a warm reflective companion voice grounded in Fung & Spector principles and archived by week for look-back.
-_Avoid_: AI chat, weekly report, coach summary
-
-**Nudge**:
-A Phase-gated, auto-suppressed local reminder triggered only for active Habits when the corresponding action has not yet been logged, respecting quiet hours, actionable snooze, and automatic muting after repeated ignores.
-_Avoid_: Push alert, alarm, nag
-
-### Intake & Nutrition Signals
+### Eating and urges
 
 **Intake**:
-A timestamped food or beverage consumption event, categorized as a Meal, Snack, or Beverage; underlying nutrition facts are recorded passively even before later Phases are active.
-_Avoid_: Food log, entry, item
+One caloric eating or drinking occasion, recorded with a timestamp, a Portion Rating, and an optional note. Water, black coffee, and plain tea are not Intakes, and every other food or drink with calories counts as one.
+_Avoid_: Meal, snack, beverage, food log, entry
 
-**Meal**:
-A distinct main eating occasion (targeting 2–3 per day) carrying a whole-food versus refined-carb/ultra-processed assessment.
+**Portion Rule**:
+One line of free text written by the user that defines a planned portion, such as "one normal plate, no seconds".
+_Avoid_: Portion guide, serving rule, calorie limit
 
-**Snack**:
-A caloric eating occasion between Meals, recorded as a Slip once Phase 2 is active.
+**Portion Rating**:
+A single judgement of an Intake against the Portion Rule, chosen from "smaller than planned", "as planned", or "larger than planned".
+_Avoid_: Portion score, serving size, grade
+
+**Urge**:
+A recorded craving with a timestamp, a short note on what was craved, an intensity from 1 to 5, a trigger (bored, stressed, tired, hungry, social, or saw food), an outcome (rode it out, ate something, or swapped it), and an optional link to an Intake.
+_Avoid_: Craving log, temptation, impulse
+
+### Fasting, checks and targets
 
 **Fasting Window**:
-The overnight span from the final caloric Intake of one evening to the first caloric Intake of the following day, attributed to the day the fast ends under a clean-fast rule (water, black coffee, and plain tea do not break the fast), targeting 12–14 hours.
+The overnight span from the last Intake of one day to the first Intake of the next day, counted toward the calendar day the fast ends. Water, black coffee, and plain tea do not break a Fasting Window.
 _Avoid_: Fast timer, eating window
 
-**Plant Species**:
-A canonical distinct plant food (including herbs, spices, nuts, seeds, legumes, whole grains, coffee, and tea; variants such as baby spinach and spinach deduplicate to one) counted as 1 point toward the 20–30 weekly diversity target within a Monday–Sunday calendar week.
-_Avoid_: Plant point, vegetable
+**Day Checks**:
+The three independent checks shown side by side for a calendar day, with no combined daily verdict. They cover Intake count against the daily range (unlogged, under, pass, or over), Fasting Window against the pass target, and whether any Intake had a Portion Rating of "larger than planned".
+_Avoid_: Daily score, streak, adherence status, daily verdict
 
-**Fermented Serving**:
-A daily serving of live, unsweetened fermented food (such as plain yogurt, dahi, taak, kefir, kimchi, sauerkraut, or miso) tracked from Phase 4 onward.
-_Avoid_: Probiotic
+**Targets**:
+The user's goal values stored with the calendar day they take effect, so past days remain judged against the Targets in force on those days. Targets cover the daily Intake range, Fasting Window pass and stretch hours, weekly Home Workout and Brisk Walk counts, and the Portion Rule.
+_Avoid_: Settings, rules, goals, thresholds
 
-**Dietary Profile**:
-The user's personal dietary and culinary context (such as egg-free vegetarian with Maharashtrian and Berlin staples) used to interpret dish names and plate photos accurately.
-_Avoid_: Preferences, persona
-
-**Saved Dish**:
-A user's remembered version of a recurring dish—storing its canonical Plant Species and habit flags from prior edits—so repeat logs pre-fill immediately.
-_Avoid_: Recipe, favorite, template
-
-### Health Metrics & Movement
-
-**Body Measurement**:
-A timestamped physical measurement—Weight or Waist Circumference—recorded manually or imported from Apple Health; Waist Circumference is paired with static user height to derive Waist-to-Height Ratio (WHtR, with `0.50` as the visceral-fat reference threshold).
-_Avoid_: Weigh-in, stat, vitals
-
-**Weight Trend**:
-The 7-day rolling trend line derived from Weight Body Measurements, presented as the primary signal ahead of individual readings to suppress day-to-day water and glycogen fluctuations.
-_Avoid_: Daily weight change, weight delta
+### Movement, review and reminders
 
 **Movement**:
-A companion activity metric tracked alongside—rather than inside—the four Habit pillars, combining daily step totals and discrete workouts (walking, resistance training, cycling, or manual entries) against soft personal targets without Slip framing.
-_Avoid_: Exercise habit, workout streak
+Weekly physical activity tracked in two kinds, Home Workout and Brisk Walk, sourced from Apple Health or manual ticks and counted against weekly Targets for a Monday to Sunday week.
+_Avoid_: Workout streak, step count, exercise log
 
+**Home Workout**:
+A strength, functional strength, HIIT, core training, yoga, or Pilates workout lasting 15 minutes or more from Apple Health, or a manual tick for that day.
+_Avoid_: Gym session, resistance training
+
+**Brisk Walk**:
+A walking workout lasting 30 minutes or more from Apple Health, or a manual tick for that day.
+_Avoid_: Daily steps, stroll
+
+**Weekly Review**:
+A summary of a Monday to Sunday week calculated on demand from that week's Intakes, Urges, Day Checks, and Movement.
+_Avoid_: Weekly report, AI summary, coach review
+
+**Nudge**:
+The single optional daily evening reminder that fires only when no Intake has been logged that day.
+_Avoid_: Push alert, alarm, nag

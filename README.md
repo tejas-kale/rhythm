@@ -1,6 +1,6 @@
 # Rhythm
 
-A personal SwiftUI journal for iPhone and Mac. See [the v1 spec](spec.md) and [glossary](GLOSSARY.md).
+A personal SwiftUI journal for iPhone and Mac. See [the v2 spec](spec.md) and [glossary](GLOSSARY.md).
 
 Generate the Xcode project with XcodeGen, then open it in Xcode.
 
