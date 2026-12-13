@@ -10,7 +10,6 @@ struct ManualIntakeView: View {
     let onSaved: (() -> Void)?
 
     @State private var draft: Intake
-    @State private var activePhase = 0
     @State private var showError = false
 
     init(
@@ -41,12 +40,6 @@ struct ManualIntakeView: View {
                 }
                 .pickerStyle(.segmented)
             }
-            IntakeSignalsSections(store: store, draft: $draft, phase: activePhase)
-            if !draft.slipHabits(activePhase: activePhase).isEmpty {
-                Section("Slip context") {
-                    TextField("Context (optional)", text: $draft.slipContext.orEmpty)
-                }
-            }
             #if os(iOS)
             if let onRequestDelete {
                 Section {
@@ -61,7 +54,7 @@ struct ManualIntakeView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #else
-        .frame(minWidth: 450, minHeight: 420)
+        .frame(minWidth: 450, minHeight: 320)
         #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -73,13 +66,6 @@ struct ManualIntakeView: View {
                     .accessibilityIdentifier("save-intake")
             }
         }
-        .task(id: draft.occurredAt) {
-            do {
-                activePhase = try store.phase(at: draft.occurredAt) ?? 0
-            } catch {
-                showError = true
-            }
-        }
         .alert("Intake couldn’t be updated", isPresented: $showError) {
             Button("OK", role: .cancel) {}
         }
@@ -88,10 +74,6 @@ struct ManualIntakeView: View {
     private func save() {
         var intake = draft
         intake.label = intake.label.trimmingCharacters(in: .whitespacesAndNewlines)
-        intake.slipContext = intake.slipContext.flatMap { context in
-            let trimmed = context.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
-        }
         if intake.kind != .beverage || intake.liquidSugar {
             intake.breaksFast = true
         }
@@ -101,12 +83,5 @@ struct ManualIntakeView: View {
         } catch {
             showError = true
         }
-    }
-}
-
-private extension Optional where Wrapped == String {
-    var orEmpty: String {
-        get { self ?? "" }
-        set { self = newValue.isEmpty ? nil : newValue }
     }
 }

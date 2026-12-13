@@ -19,8 +19,7 @@ let package = Package(
             dependencies: [
                 .product(name: "SQLiteData", package: "sqlite-data"),
                 .product(name: "GRDB", package: "GRDB.swift"),
-            ],
-            resources: [.process("Resources")]
+            ]
         ),
         .target(name: "RhythmUI", dependencies: ["RhythmCore"]),
         .testTarget(name: "RhythmCoreTests", dependencies: ["RhythmCore"]),

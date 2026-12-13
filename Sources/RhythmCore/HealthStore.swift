@@ -14,48 +14,27 @@ public final class HealthStore: Sendable {
             at: databaseURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        var configuration = Configuration()
-        configuration.prepareDatabase(Self.preparePlantSpeciesQueries)
-        let database = try DatabasePool(path: databaseURL.path, configuration: configuration)
+        let database = try DatabasePool(path: databaseURL.path)
         self.database = database
 
         var migrator = DatabaseMigrator()
-        migrator.registerMigration("createProgram") { db in
-            try db.execute(sql: """
-                CREATE TABLE "programs" (
-                    "id" TEXT PRIMARY KEY NOT NULL ON CONFLICT REPLACE DEFAULT (uuid()),
-                    "phase" INTEGER NOT NULL DEFAULT 1,
-                    "startedAt" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    "phaseStartedAt" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                ) STRICT
-                """)
-            let now = Date()
-            try #sql("""
-                INSERT INTO "programs" ("id", "phase", "startedAt", "phaseStartedAt")
-                VALUES (\(Program.singletonID), 1, \(now), \(now))
-                """)
-                .execute(db)
-        }
+        Self.registerLegacyProgramMigration(in: &migrator)
         migrator.registerHealthMetricsMigration()
-        Self.registerProgressionMigration(in: &migrator)
+        Self.registerLegacyProgressionMigration(in: &migrator)
         Self.registerIntakeMigration(in: &migrator)
-        Self.registerPlantSpeciesMigration(in: &migrator)
-        Self.registerDailyCheckInMigration(in: &migrator)
+        Self.registerLegacyPlantSpeciesMigration(in: &migrator)
+        Self.registerLegacyDailyCheckInMigration(in: &migrator)
         migrator.registerAppleHealthMigration()
         Self.registerWeeklyReviewMigration(in: &migrator)
-        Self.registerSavedDishMigration(in: &migrator)
-        Self.registerDietaryProfileMigration(in: &migrator)
+        Self.registerLegacySavedDishMigration(in: &migrator)
+        Self.registerLegacyDietaryProfileMigration(in: &migrator)
         try migrator.migrate(database)
 
         if let cloudKitContainer {
             do {
                 syncEngine = try SyncEngine(
                     for: database,
-                    tables: Program.self,
-                    BodyMeasurement.self, Movement.self, MetricSettings.self,
-                    PhaseTransition.self, Intake.self, PlantSpeciesEdit.self, DailyCheckIn.self,
-                    StateOfMind.self, WeeklyReview.self,
-                    SavedDish.self, DietaryProfile.self,
+                    tables: Movement.self, Intake.self, WeeklyReview.self,
                     containerIdentifier: cloudKitContainer,
                     startImmediately: false
                 )
@@ -68,24 +47,5 @@ public final class HealthStore: Sendable {
             syncEngine = nil
             cloudKitSetupFailed = false
         }
-    }
-
-    public func program() throws -> Program {
-        try database.read(Self.fetchProgram)
-    }
-
-    public func programUpdates() -> AsyncValueObservation<Program> {
-        ValueObservation.tracking(Self.fetchProgram).values(in: database)
-    }
-
-    static func fetchProgram(_ db: Database) throws -> Program {
-        guard let program = try Program.find(Program.singletonID).fetchOne(db) else {
-            throw StoreError.missingProgram
-        }
-        return program
-    }
-
-    private enum StoreError: Error {
-        case missingProgram
     }
 }

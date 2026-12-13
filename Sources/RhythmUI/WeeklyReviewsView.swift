@@ -4,7 +4,6 @@ import SwiftUI
 
 struct WeeklyReviewsView: View {
     let store: HealthStore
-    let program: Program?
     let date: Date
 
     @State private var reviews: [WeeklyReview] = []
@@ -33,10 +32,6 @@ struct WeeklyReviewsView: View {
                     Text("Your first review is available after a completed Monday–Sunday week.")
                         .foregroundStyle(.secondary)
                 }
-            }
-
-            if selection == nil, let program, program.isReadyToAdvance(on: date) {
-                ProgramProgressionView(store: store, program: program, date: date)
             }
 
             if let error {
@@ -96,9 +91,7 @@ struct WeeklyReviewsView: View {
                 .padding(.top, 7)
             }
 
-            section("Slip reflection", review.slipReflection)
             section("Next week", review.nextWeekFocus)
-            section("Phase readiness", review.phaseReadinessNote)
         }
     }
 

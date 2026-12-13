@@ -1,20 +1,7 @@
 import Foundation
+import GRDB
 import RhythmCore
 import Testing
-
-@Test func intakeSlipsOnlyApplyToActiveHabits() {
-    let snack = Intake(kind: .snack, wholeFood: false)
-    #expect(snack.slipHabits(activePhase: 1) == [])
-    #expect(snack.slipHabits(activePhase: 2) == [.overnightFast])
-    #expect(snack.slipHabits(activePhase: 3) == [.overnightFast, .wholeFoods])
-
-    let beverage = Intake(kind: .beverage, liquidSugar: true)
-    #expect(beverage.slipHabits(activePhase: 1) == [.liquidSugar])
-
-    let plainTea = Intake(kind: .beverage, breaksFast: false)
-    #expect(plainTea.slipHabits(activePhase: 5).isEmpty)
-    #expect(Intake(kind: .meal, wholeFood: true).slipHabits(activePhase: 3).isEmpty)
-}
 
 @Test func manualIntakeSavesUpdatesAndDeletesThroughHealthStore() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -38,4 +25,30 @@ import Testing
     try store.deleteIntake(id: intake.id)
     #expect(try store.intake(id: intake.id) == nil)
     #expect(try store.intakes(in: interval).isEmpty)
+}
+
+@Test func legacyTablesStayIntactUntilMigrationDropsThem() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try HealthStore(databaseURL: directory.appending(path: "rhythm.sqlite"))
+
+    let expectedTables: Set<String> = [
+        "programs",
+        "phaseTransitions",
+        "bodyMeasurements",
+        "movements",
+        "metricSettings",
+        "intakes",
+        "plantSpeciesEdits",
+        "dailyCheckIns",
+        "stateOfMind",
+        "appleHealthImportProgress",
+        "weeklyReviews",
+        "savedDishes",
+        "dietaryProfiles",
+    ]
+    let actualTables = try store.database.read { db in
+        try Set(String.fetchAll(db, sql: "SELECT name FROM sqlite_schema WHERE type = 'table'"))
+    }
+    #expect(expectedTables.isSubset(of: actualTables))
 }

@@ -1,7 +1,5 @@
 import Foundation
 import RhythmCore
-#if os(macOS)
-#endif
 import SwiftUI
 
 public struct RhythmRoot: View {
@@ -86,17 +84,12 @@ public struct RhythmRoot: View {
 private struct JournalNavigation: View {
     let store: HealthStore
 
-    @State private var program: Program?
-    @State private var programUnavailable = false
     @State private var isLogging = false
     @State private var syncFailed = false
     @AppStorage(SetupCompletion.key) private var setupCompleted = false
     @State private var tab: JournalDestination = .today
     #if os(iOS)
     @Environment(\.scenePhase) private var scenePhase
-    @State private var nudges = NudgeCoordinator.shared
-    @State private var openNudge: NudgeOccurrence?
-    @State private var plantNudgeID: String?
     @State private var settingsPresented = false
     #endif
     #if os(macOS)
@@ -116,16 +109,6 @@ private struct JournalNavigation: View {
             }
             .task {
                 do {
-                    for try await update in store.programUpdates() {
-                        program = update
-                    }
-                } catch is CancellationError {
-                } catch {
-                    programUnavailable = true
-                }
-            }
-            .task {
-                do {
                     try await store.syncEngine?.start()
                 } catch {
                     syncFailed = true
@@ -133,13 +116,13 @@ private struct JournalNavigation: View {
             }
             #if os(macOS)
             .sheet(isPresented: setupPresented) {
-                FirstRunSetupView(store: store) { setupCompleted = true }
+                FirstRunSetupView { setupCompleted = true }
             }
             .modifier(MacHealthDataLifecycle(store: store))
             #endif
             #if os(iOS)
-            .fullScreenCover(isPresented: setupPresented, onDismiss: routePendingNudge) {
-                FirstRunSetupView(store: store) { setupCompleted = true }
+            .fullScreenCover(isPresented: setupPresented) {
+                FirstRunSetupView { setupCompleted = true }
             }
             .sheet(isPresented: $settingsPresented) {
                 NavigationStack {
@@ -153,17 +136,8 @@ private struct JournalNavigation: View {
                         }
                 }
             }
-            .task { await nudges.observeJournal(store) }
-            .onChange(of: nudges.route, initial: true) { _, _ in routePendingNudge() }
-            .sheet(item: $openNudge) { reminder in
-                NudgeActionSheet(store: store, reminder: reminder, dinnerTime: nudges.preferences.time(for: .dinner))
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
-                nudges.refresh()
-            }
             .onChange(of: scenePhase, initial: true) { _, phase in
                 guard phase == .active else { return }
-                nudges.refresh()
                 AppleHealthAccess.shared.configure(store: store)
                 Task { await AppleHealthAccess.shared.refresh() }
             }
@@ -191,16 +165,6 @@ private struct JournalNavigation: View {
                         .padding(.bottom, 6)
                     }
             }
-            Tab("Trends", systemImage: "chart.xyaxis.line", value: .trends) {
-                ScrollViewReader { reader in
-                    page(.trends)
-                        .task(id: [plantNudgeID, program?.phase.description]) {
-                            guard plantNudgeID != nil, (program?.phase ?? 0) >= Habit.plantDiversity.rawValue else { return }
-                            withAnimation { reader.scrollTo("plant-species-nudge", anchor: .top) }
-                            plantNudgeID = nil
-                        }
-                }
-            }
             Tab("Review", systemImage: "text.book.closed", value: .reviews) {
                 page(.reviews)
             }
@@ -208,7 +172,7 @@ private struct JournalNavigation: View {
         #else
         NavigationSplitView {
             List(selection: $selection) {
-                Section("Program") {
+                Section("Journal") {
                     ForEach(JournalDestination.allCases) { destination in
                         Label(destination.title, systemImage: destination.icon)
                             .tag(destination)
@@ -247,7 +211,7 @@ private struct JournalNavigation: View {
         JournalPage {
             #if os(iOS)
             HStack(alignment: .top) {
-                ProgramHeader(program: program)
+                TodayHeader()
                 Spacer()
                 Button {
                     settingsPresented = true
@@ -262,21 +226,12 @@ private struct JournalNavigation: View {
                 .accessibilityIdentifier("open-settings")
             }
             #else
-            ProgramHeader(program: program)
+            TodayHeader()
             #endif
-            if programUnavailable {
-                Text("Program unavailable")
-                    .foregroundStyle(.secondary)
-            }
             TimelineView(.everyMinute) { context in
                 VStack(alignment: .leading, spacing: 22) {
-                    DailyProgressView(store: store, date: context.date, phase: program?.phase ?? 0)
-                    if let program {
-                        ProgramProgressionView(store: store, program: program, date: context.date)
-                    }
                     if let day = Calendar.current.dateInterval(of: .day, for: context.date) {
                         IntakeTimeline(store: store, day: day)
-                        TodayHealthFooter(store: store, day: day)
                     }
                 }
             }
@@ -292,95 +247,37 @@ private struct JournalNavigation: View {
         JournalPage {
             JournalHeading(title: destination.heading)
                 .accessibilityIdentifier(destination.rawValue + "-heading")
-            if destination == .plants {
-                PlantDiversityView(store: store, program: program)
-            } else if destination == .trends {
-                HealthMetricsView(store: store)
-            } else if destination == .reviews {
+            if destination == .reviews {
                 TimelineView(.everyMinute) { context in
-                    WeeklyReviewsView(store: store, program: program, date: context.date)
+                    WeeklyReviewsView(store: store, date: context.date)
                 }
             }
-            #if os(iOS)
-            if destination == .trends, let program, program.phase >= 4 {
-                PlantDiversityView(store: store, program: program)
-                    .id("plant-species-nudge")
-            }
-            #endif
         }
     }
-
-    #if os(iOS)
-    private func routePendingNudge() {
-        guard !setupPresented.wrappedValue, let reminder = nudges.route else { return }
-        routeNudge(reminder)
-        nudges.route = nil
-    }
-
-    private func routeNudge(_ reminder: NudgeOccurrence) {
-        switch reminder.kind {
-        case .dailyCheckIn, .dinner, .waist:
-            tab = .today
-            openNudge = reminder
-        case .plantSpecies:
-            tab = .trends
-            plantNudgeID = reminder.id
-        case .weeklyReview:
-            tab = .reviews
-        }
-    }
-
-    #endif
 }
 
-private struct ProgramHeader: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let program: Program?
-
+private struct TodayHeader: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
-            VStack(alignment: .leading, spacing: 6) {
-                if let program {
-                    Text(phaseLabel(program, at: context.date))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(JournalPalette.sage(colorScheme))
-                        .accessibilityIdentifier("program-phase")
-                }
-                #if os(macOS)
-                Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                #else
-                JournalHeading(title: "Today")
-                #endif
-                if let program {
-                    Text(program.currentHabit)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            #if os(macOS)
+            Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+            #else
+            JournalHeading(title: "Today")
+            #endif
         }
-    }
-
-    private func phaseLabel(_ program: Program, at date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.startOfDay(for: program.phaseStartedAt) > calendar.startOfDay(for: date) {
-            let start = program.phaseStartedAt.formatted(.dateTime.month(.abbreviated).day())
-            return "\(program.phaseTitle) · Starts \(start)"
-        }
-        return "\(program.phaseTitle) · Day \(program.phaseDay(on: date, calendar: calendar))"
     }
 }
 
 private enum JournalDestination: String, CaseIterable, Identifiable {
-    case today, trends, plants, reviews
+    case today, reviews
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .today: "Today"
-        case .trends: "Body & Trends"
-        case .plants: "Plant Species"
         case .reviews: "Weekly Reviews"
         }
     }
@@ -388,7 +285,6 @@ private enum JournalDestination: String, CaseIterable, Identifiable {
     var heading: String {
         #if os(iOS)
         switch self {
-        case .trends: "Trends"
         case .reviews: "Weekly Review"
         default: title
         }
@@ -400,8 +296,6 @@ private enum JournalDestination: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .today: "book.closed"
-        case .trends: "chart.xyaxis.line"
-        case .plants: "leaf"
         case .reviews: "text.book.closed"
         }
     }

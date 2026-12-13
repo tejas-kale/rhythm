@@ -10,7 +10,10 @@ public struct WeeklyReviewWeek: Sendable, Equatable {
     public var end: Date { interval.end }
 
     public static func containing(_ date: Date, calendar: Calendar = .current) -> Self {
-        let interval = PlantDiversity.week(containing: date, calendar: calendar)
+        var mondayCalendar = calendar
+        mondayCalendar.firstWeekday = 2
+        let interval = mondayCalendar.dateInterval(of: .weekOfYear, for: date)
+            ?? DateInterval(start: mondayCalendar.startOfDay(for: date), duration: 0)
         return Self(interval: interval, key: calendar.civilDayKey(for: interval.start))
     }
 

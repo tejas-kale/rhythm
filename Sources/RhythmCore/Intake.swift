@@ -16,26 +16,6 @@ public enum IntakeKind: String, CaseIterable, Codable, Hashable, Sendable {
     }
 }
 
-public enum Habit: Int, CaseIterable, Codable, Hashable, Sendable {
-    case liquidSugar = 1
-    case overnightFast
-    case wholeFoods
-    case plantDiversity
-
-    public var title: String {
-        switch self {
-        case .liquidSugar: "Remove sweetened drinks"
-        case .overnightFast: "Fast overnight and skip snacks"
-        case .wholeFoods: "Choose whole foods and natural fats"
-        case .plantDiversity: "Eat a variety of plants and fermented foods"
-        }
-    }
-
-    public static func active(in phase: Int) -> [Habit] {
-        allCases.filter { $0.rawValue <= phase }
-    }
-}
-
 @Table("intakes")
 public struct Intake: Identifiable, Sendable {
     public let id: UUID
@@ -45,11 +25,7 @@ public struct Intake: Identifiable, Sendable {
     public var label: String
     public var liquidSugar: Bool
     public var wholeFood: Bool?
-    public var fermentedServing: Bool
     public var breaksFast: Bool
-    @Column(as: [String].JSONRepresentation.self)
-    public var plantSpecies: [String]
-    public var slipContext: String?
 
     public init(
         id: UUID = UUID(),
@@ -58,10 +34,7 @@ public struct Intake: Identifiable, Sendable {
         label: String = "",
         liquidSugar: Bool = false,
         wholeFood: Bool? = nil,
-        fermentedServing: Bool = false,
-        breaksFast: Bool = true,
-        plantSpecies: [String] = [],
-        slipContext: String? = nil
+        breaksFast: Bool = true
     ) {
         self.id = id
         self.kind = kind
@@ -69,33 +42,10 @@ public struct Intake: Identifiable, Sendable {
         self.label = label
         self.liquidSugar = liquidSugar
         self.wholeFood = wholeFood
-        self.fermentedServing = fermentedServing
         self.breaksFast = breaksFast
-        self.plantSpecies = plantSpecies
-        self.slipContext = slipContext
     }
 
     public var title: String { label.isEmpty ? kind.title : label }
-
-    public func hasSameSignals(as other: Intake) -> Bool {
-        kind == other.kind
-            && liquidSugar == other.liquidSugar
-            && wholeFood == other.wholeFood
-            && fermentedServing == other.fermentedServing
-            && breaksFast == other.breaksFast
-            && Set(plantSpecies) == Set(other.plantSpecies)
-    }
-
-    public func slipHabits(activePhase: Int) -> [Habit] {
-        Habit.active(in: activePhase).filter { habit in
-            switch habit {
-            case .liquidSugar: liquidSugar
-            case .overnightFast: kind == .snack
-            case .wholeFoods: kind != .beverage && wholeFood == false
-            case .plantDiversity: false
-            }
-        }
-    }
 }
 
 extension HealthStore {
@@ -143,13 +93,9 @@ extension HealthStore {
             .fetchAll(db)
     }
 
-    public func saveIntake(_ intake: Intake, rememberDish: Bool = false) throws {
+    public func saveIntake(_ intake: Intake) throws {
         try database.write { db in
             try Intake.upsert { intake }.execute(db)
-            let name = intake.label.trimmingCharacters(in: .whitespacesAndNewlines)
-            if rememberDish, !name.isEmpty {
-                try SavedDish.upsert { SavedDish(intake: intake, name: name, now: Date()) }.execute(db)
-            }
         }
     }
 
@@ -158,5 +104,4 @@ extension HealthStore {
             try Intake.find(id).delete().execute(db)
         }
     }
-
 }

@@ -6,7 +6,6 @@ struct IntakeTimeline: View {
     let store: HealthStore
     let day: DateInterval
 
-    @State private var transitions: [PhaseTransition] = []
     @State private var intakes: [Intake] = []
     @State private var selection: Intake?
     @State private var loadFailed = false
@@ -47,14 +46,6 @@ struct IntakeTimeline: View {
                 loadFailed = true
             }
         }
-        .task {
-            do {
-                for try await update in store.phaseTransitionUpdates() { transitions = update }
-            } catch is CancellationError {
-            } catch {
-                transitions = []
-            }
-        }
         .sheet(item: $selection) { intake in
             NavigationStack {
                 IntakeEditSheet(store: store, intake: intake) {
@@ -70,24 +61,8 @@ struct IntakeTimeline: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 24)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(intake.title)
-                    .font(.subheadline.weight(.semibold))
-                let phase = PhaseTransition.phase(at: intake.occurredAt, in: transitions)
-                if !intake.slipHabits(activePhase: phase).isEmpty {
-                    Text("Slip")
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.secondary.opacity(0.13), in: Capsule())
-                        .foregroundStyle(.secondary)
-                    if let context = intake.slipContext {
-                        Text(context)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
+            Text(intake.title)
+                .font(.subheadline.weight(.semibold))
             Spacer()
             Text(intake.occurredAt, format: .dateTime.hour().minute())
                 .font(.caption)

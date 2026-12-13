@@ -28,7 +28,7 @@ public actor HealthDataExporter {
     ) throws -> HealthDataExportArtifact {
         let files = FileManager.default
         let workspace = files.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        let stem = "rhythm-" + DailyCheckIn.key(for: date, calendar: calendar)
+        let stem = "rhythm-" + calendar.civilDayKey(for: date)
         let sqlite = workspace.appending(path: stem + ".sqlite")
         try files.createDirectory(at: workspace, withIntermediateDirectories: false)
         do {

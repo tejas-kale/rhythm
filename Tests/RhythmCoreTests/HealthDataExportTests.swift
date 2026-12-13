@@ -61,7 +61,7 @@ import Testing
     #expect(!result.pruningFailed)
 
     try store.applyAppleHealthBatch(
-        .weights([]), deleting: [],
+        .workouts([]), deleting: [],
         checkpoint: AppleHealthCheckpoint(startDate: date, anchorData: Data([2]))
     )
     let unchanged = try await exporter.backUp(to: folder, previousFingerprint: result.fingerprint, at: date, calendar: utc)

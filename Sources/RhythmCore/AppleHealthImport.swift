@@ -1,9 +1,9 @@
 import Foundation
-public import GRDB
+import GRDB
 import SQLiteData
 
 public enum AppleHealthDataKind: String, Sendable {
-    case weight, workout, stateOfMind, steps, height
+    case workout
 }
 
 public struct AppleHealthCheckpoint: Sendable {
@@ -17,47 +17,12 @@ public struct AppleHealthCheckpoint: Sendable {
 }
 
 public enum AppleHealthBatch: Sendable {
-    case weights([BodyMeasurement])
     case workouts([Movement])
-    case statesOfMind([StateOfMind])
 
     var kind: AppleHealthDataKind {
         switch self {
-        case .weights: .weight
         case .workouts: .workout
-        case .statesOfMind: .stateOfMind
         }
-    }
-}
-
-public struct AppleHealthStepTotal: Sendable {
-    public let date: Date
-    public let count: Int
-
-    public init(date: Date, count: Int) {
-        self.date = date
-        self.count = count
-    }
-
-    func record(calendar: Calendar) -> Movement {
-        let day = calendar.dateComponents([.year, .month, .day], from: date)
-        let year = day.year ?? 0
-        let month = day.month ?? 0
-        let dayOfMonth = day.day ?? 0
-        // The account has one HealthKit day total per local calendar day.
-        let id = UUID(uuid: (
-            0xB8, 0x51, 0x86, 0x30, 0x5C, 0xBC, 0x44, 0x4D,
-            0x8E, 0x84, 0x11, 0x72, UInt8(truncatingIfNeeded: year >> 8),
-            UInt8(truncatingIfNeeded: year), UInt8(month), UInt8(dayOfMonth)
-        ))
-        return Movement(
-            id: id,
-            timestamp: calendar.startOfDay(for: date),
-            kind: .steps,
-            activity: "Steps",
-            steps: count,
-            source: .healthkit
-        )
     }
 }
 
@@ -78,18 +43,6 @@ extension HealthStore {
     ) throws {
         try database.write { db in
             switch batch {
-            case .weights(let weights):
-                for weight in weights {
-                    guard weight.source == .healthkit, weight.kind == .weight, weight.hkUUID == weight.id,
-                          weight.value.isFinite, weight.value > 0 else { throw ImportError.invalidSample }
-                    try BodyMeasurement.upsert { weight }.execute(db)
-                }
-                for id in ids {
-                    try BodyMeasurement
-                        .where { $0.hkUUID.eq(id) && $0.sourceValue.eq("healthkit") }
-                        .delete()
-                        .execute(db)
-                }
             case .workouts(let workouts):
                 for workout in workouts {
                     guard workout.source == .healthkit, workout.kind == .workout,
@@ -104,73 +57,9 @@ extension HealthStore {
                         .delete()
                         .execute(db)
                 }
-            case .statesOfMind(let states):
-                for state in states {
-                    guard state.hkUUID == state.id, state.valence.isFinite,
-                          (-1...1).contains(state.valence) else { throw ImportError.invalidSample }
-                    try StateOfMind.upsert { state }.execute(db)
-                }
-                for id in ids {
-                    try StateOfMind.where { $0.hkUUID.eq(id) }.delete().execute(db)
-                }
             }
             try Self.saveCheckpoint(checkpoint, for: batch.kind, in: db)
         }
-    }
-
-    public func applyAppleHealthStepTotals(
-        _ totals: [AppleHealthStepTotal],
-        startDate: Date,
-        calendar: Calendar = .current
-    ) throws {
-        try database.write { db in
-            for total in totals {
-                let record = total.record(calendar: calendar)
-                // Skip unchanged totals so foreground refresh doesn’t send duplicate writes.
-                if try Movement.find(record.id).select(\.steps).fetchOne(db) != total.count {
-                    try Movement.upsert { record }.execute(db)
-                }
-            }
-            if !totals.isEmpty {
-                try Self.saveCheckpoint(
-                    AppleHealthCheckpoint(startDate: startDate, anchorData: Data()),
-                    for: .steps,
-                    in: db
-                )
-            }
-        }
-    }
-
-    public func prefillHeightFromAppleHealth(_ centimeters: Double) throws {
-        guard centimeters.isFinite, centimeters > 0 else { throw ImportError.invalidSample }
-        try database.write { db in
-            var settings = try Self.fetchMetricSettings(db)
-            guard settings.heightCm == nil else { return }
-            settings.heightCm = centimeters
-            let updated = settings
-            try MetricSettings.upsert { updated }.execute(db)
-            try Self.saveCheckpoint(AppleHealthCheckpoint(startDate: .now, anchorData: Data()), for: .height, in: db)
-        }
-    }
-
-    public func statesOfMind(from start: Date, until end: Date) throws -> [StateOfMind] {
-        try database.read { db in
-            try StateOfMind
-                .where { $0.timestamp.gte(start) && $0.timestamp.lt(end) }
-                .order { $0.timestamp.asc() }
-                .fetchAll(db)
-        }
-    }
-
-    public func todayHealthUpdates(for day: DateInterval) -> AsyncValueObservation<TodayHealthSnapshot> {
-        ValueObservation.tracking { db in
-            let recent = try StateOfMind
-                .where { $0.timestamp.gte(day.start) && $0.timestamp.lt(day.end) }
-                .order { $0.timestamp.asc() }
-                .fetchAll(db)
-            return try TodayHealthSnapshot(statesOfMind: recent, movements: Self.fetchMovements(db))
-        }
-        .values(in: database)
     }
 
     private static func saveCheckpoint(
@@ -188,11 +77,6 @@ extension HealthStore {
     private enum ImportError: Error {
         case invalidSample
     }
-}
-
-public struct TodayHealthSnapshot: Sendable {
-    public let statesOfMind: [StateOfMind]
-    public let movements: [Movement]
 }
 
 extension DatabaseMigrator {
