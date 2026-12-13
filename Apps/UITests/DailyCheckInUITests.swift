@@ -14,9 +14,13 @@ final class DailyCheckInUITests: XCTestCase {
 
         let habit = app.buttons["check-in-habit-1"]
         XCTAssertTrue(habit.waitForExistence(timeout: 8))
+        let save = app.buttons["save-daily-check-in"]
+        XCTAssertFalse(save.isEnabled)
+
         habit.tap()
         app.buttons["On-Target"].tap()
-        app.buttons["save-daily-check-in"].tap()
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
 
         let rate = app.staticTexts["rolling-consistency"]
         XCTAssertTrue(rate.waitForExistence(timeout: 8))

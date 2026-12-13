@@ -22,6 +22,8 @@ public struct ModelSettingsView: View {
     @State private var errorMessage = ""
     @State private var showingError = false
     @State private var confirmingDeleteModel = false
+    @State private var showingAdvanced = false
+    @ScaledMetric(relativeTo: .body) private var primaryActionWidth = 100
 
     public init() {}
 
@@ -34,10 +36,24 @@ public struct ModelSettingsView: View {
                     advancedSettings(status)
                 }
             }
+            if showingAdvanced, let status, status.isDownloaded || status.hasPartialDownload {
+                Section("Model storage") {
+                    if status.isDownloaded {
+                        Button("Delete Download…", role: .destructive) {
+                            confirmingDeleteModel = true
+                        }
+                        .disabled(transferInProgress || isDiagnosing)
+                    } else {
+                        Button("Discard Partial Download", role: .destructive, action: discardPartial)
+                            .disabled(transferInProgress)
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         #if os(iOS)
         .navigationTitle("On-Device Model")
+        .navigationBarTitleDisplayMode(.inline)
         #else
         .contentMargins(.horizontal, 16, for: .scrollContent)
         .contentMargins(.vertical, 8, for: .scrollContent)
@@ -137,25 +153,9 @@ public struct ModelSettingsView: View {
     }
 
     private func advancedSettings(_ status: HealthModelStatus) -> some View {
-        DisclosureGroup("Advanced") {
-            VStack(alignment: .leading, spacing: 10) {
-                repositoryRow(status)
-
-                Group {
-                    if status.isDownloaded {
-                        Button("Delete Download…", role: .destructive) {
-                            confirmingDeleteModel = true
-                        }
-                        .disabled(transferInProgress || isDiagnosing)
-                    } else if status.hasPartialDownload {
-                        Button("Discard Partial Download", role: .destructive, action: discardPartial)
-                            .disabled(transferInProgress)
-                    }
-                }
-                .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .padding(.top, 6)
+        DisclosureGroup("Advanced", isExpanded: $showingAdvanced) {
+            repositoryRow(status)
+                .padding(.top, 6)
         }
     }
 
@@ -188,19 +188,19 @@ public struct ModelSettingsView: View {
                 }
                 .buttonStyle(.bordered)
             } else {
-                settingsRow {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Model repository")
-                        Text(status.repository.rawValue)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                } actions: {
-                    Button("Change…") {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Model repository")
+                    Text(status.repository.rawValue)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Change Repository…") {
                         repository = status.repository.rawValue
                         isEditingRepository = true
                     }
-                    .accessibilityLabel("Change Repository")
+                    .buttonStyle(.borderless)
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .trailing)
                     .disabled(transferInProgress || isDiagnosing)
                 }
             }
@@ -254,9 +254,7 @@ public struct ModelSettingsView: View {
     private func primaryButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                #if os(macOS)
-                .frame(minWidth: 100)
-                #endif
+                .frame(minWidth: primaryActionWidth)
         }
     }
 
@@ -277,6 +275,7 @@ public struct ModelSettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 details
                 controls
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

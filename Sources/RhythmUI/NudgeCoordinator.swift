@@ -320,21 +320,23 @@ struct NudgeActionSheet: View {
     let dinnerTime: NudgeClockTime
 
     var body: some View {
-        NavigationStack {
-            switch reminder.kind {
-            case .dailyCheckIn:
+        switch reminder.kind {
+        case .dailyCheckIn:
+            NavigationStack {
                 DailyCheckInView(store: store, date: reminder.day)
-            case .dinner:
+            }
+        case .dinner:
+            NavigationStack {
                 ManualIntakeView(
                     store: store,
                     occurredAt: reminder.defaultLogTime(asOf: Date(), fallbackTime: dinnerTime)
                 )
-            case .waist:
-                let unit = (try? store.metricSettings().unit) ?? .metric
-                BodyMeasurementForm(store: store, kind: .waist, unit: unit)
-            case .plantSpecies, .weeklyReview:
-                EmptyView()
             }
+        case .waist:
+            let unit = (try? store.metricSettings().unit) ?? .metric
+            BodyMeasurementForm(store: store, kind: .waist, unit: unit)
+        case .plantSpecies, .weeklyReview:
+            EmptyView()
         }
     }
 }

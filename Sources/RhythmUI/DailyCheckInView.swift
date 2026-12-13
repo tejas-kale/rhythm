@@ -16,6 +16,7 @@ struct DailyCheckInView: View {
     @State private var fastingStart = Date()
     @State private var fastingEnd = Date()
     @State private var loadedDay: Date?
+    @State private var hasSavedCheckIn = false
     @State private var error: String?
 
     init(store: HealthStore, date: Date = Date()) {
@@ -25,9 +26,45 @@ struct DailyCheckInView: View {
 
     private var selectedDay: Date { calendar.startOfDay(for: selectedDate) }
 
+    private var reflectionText: String { reflection.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var hasEntries: Bool {
+        !states.isEmpty || cravings != nil || !reflectionText.isEmpty || editFastingWindow
+    }
+
+    private var canSave: Bool { loadedDay == selectedDay && (hasEntries || hasSavedCheckIn) }
+
     var body: some View {
         Form {
-            DatePicker("Date", selection: $selectedDate, displayedComponents: .date)
+            Section {
+                DatePicker("Date", selection: $selectedDate, displayedComponents: .date)
+                Picker("Cravings", selection: $cravings) {
+                    Text("Not logged").tag(nil as Cravings?)
+                    ForEach(Cravings.allCases, id: \.self) { cravings in
+                        Text(cravings.title).tag(Optional(cravings))
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Reflection (optional)")
+                        .accessibilityHidden(true)
+                    TextField("Reflection", text: $reflection, prompt: Text(""), axis: .vertical)
+                        .lineLimit(2...5)
+                        .overlay(alignment: .topLeading) {
+                            if reflection.isEmpty {
+                                Text("How did today go?")
+                                    .foregroundStyle(.secondary)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .accessibilityLabel("Reflection")
+                        .accessibilityIdentifier("check-in-reflection")
+                }
+            } footer: {
+                if loadedDay == selectedDay, !hasSavedCheckIn, !hasEntries {
+                    Text("Log something to save this check-in.")
+                }
+            }
             let habits = Habit.active(in: phase)
             if !habits.isEmpty {
                 Section("Habits") {
@@ -51,17 +88,6 @@ struct DailyCheckInView: View {
                     }
                 }
             }
-            Section("Reflection") {
-                Picker("Cravings", selection: $cravings) {
-                    Text("Unspecified").tag(nil as Cravings?)
-                    ForEach(Cravings.allCases, id: \.self) { cravings in
-                        Text(cravings.title).tag(Optional(cravings))
-                    }
-                }
-                TextField("Reflection (optional)", text: $reflection, axis: .vertical)
-                    .lineLimit(2...5)
-                    .accessibilityIdentifier("check-in-reflection")
-            }
         }
         .formStyle(.grouped)
         .navigationTitle("Daily Check-In")
@@ -72,11 +98,11 @@ struct DailyCheckInView: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+                SheetActionButton("Cancel", .dismiss) { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save Check-In", action: save)
-                    .disabled(loadedDay != selectedDay)
+                SheetActionButton("Save Check-In", .confirm, action: save)
+                    .disabled(!canSave)
                     .accessibilityIdentifier("save-daily-check-in")
             }
         }
@@ -98,6 +124,7 @@ struct DailyCheckInView: View {
         guard let day = calendar.dateInterval(of: .day, for: selectedDate) else { return }
         do {
             let entry = try store.dailyAdherence(in: day, calendar: calendar).first
+            hasSavedCheckIn = entry?.checkIn != nil
             phase = entry?.phase ?? 0
             states = entry?.checkIn?.states ?? [:]
             cravings = entry?.checkIn?.cravings
@@ -115,7 +142,8 @@ struct DailyCheckInView: View {
     }
 
     private func save() {
-        let note = reflection.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canSave else { return }
+        let note = reflectionText
         let entry = DailyCheckIn(
             day: selectedDay, states: states, cravings: cravings, reflection: note.isEmpty ? nil : note,
             fastingStartedAt: editFastingWindow ? fastingStart : nil,

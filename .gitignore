@@ -5,3 +5,4 @@ DerivedData/
 build/
 Apps/build/
 Apps/*.xcodeproj/
+Apps/build/

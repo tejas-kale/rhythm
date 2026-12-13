@@ -56,7 +56,7 @@ struct IntakeComposer: View {
                 #if os(iOS)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                        SheetActionButton("Cancel", .dismiss) { dismiss() }
                             .accessibilityIdentifier("close-log")
                     }
                 }

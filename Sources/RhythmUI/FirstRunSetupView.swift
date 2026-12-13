@@ -159,7 +159,7 @@ struct FirstRunSetupView: View {
                 .accessibilityIdentifier("setup-skip-health")
         #endif
         case .model:
-            Button("Finish setup", action: finish)
+            SheetActionButton("Finish setup", .confirm, action: finish)
                 .accessibilityIdentifier("setup-finish")
         default:
             Button("Continue", action: saveAndAdvance)

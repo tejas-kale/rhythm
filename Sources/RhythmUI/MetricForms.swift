@@ -177,12 +177,15 @@ private struct MetricEntrySheet<Content: View>: View {
             }
             .formStyle(.grouped)
             .navigationTitle(title)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    SheetActionButton("Cancel", .dismiss) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    SheetActionButton("Save", .confirm) {
                         do {
                             try save()
                             dismiss()
