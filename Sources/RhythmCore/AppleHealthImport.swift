@@ -17,7 +17,7 @@ public struct AppleHealthCheckpoint: Sendable {
 }
 
 public enum AppleHealthBatch: Sendable {
-    case workouts([Movement])
+    case workouts([AppleHealthWorkoutSample])
 
     var kind: AppleHealthDataKind {
         switch self {
@@ -43,17 +43,27 @@ extension HealthStore {
     ) throws {
         try database.write { db in
             switch batch {
-            case .workouts(let workouts):
-                for workout in workouts {
-                    guard workout.source == .healthkit, workout.kind == .workout,
-                          workout.hkUUID == workout.id else { throw ImportError.invalidSample }
-                    try Movement.upsert { workout }.execute(db)
+            case .workouts(let samples):
+                for sample in samples {
+                    guard sample.durationSeconds >= 0 else { throw ImportError.invalidSample }
+                    guard let kind = MovementKind.classify(
+                        workoutType: sample.activityType,
+                        durationSeconds: sample.durationSeconds
+                    ) else {
+                        continue
+                    }
+                    let movement = Movement(
+                        id: sample.id,
+                        timestamp: sample.startedAt,
+                        kind: kind,
+                        durationSeconds: sample.durationSeconds,
+                        hkUUID: sample.id
+                    )
+                    try Movement.upsert { movement }.execute(db)
                 }
                 for id in ids {
                     try Movement
-                        .where {
-                            $0.hkUUID.eq(id) && $0.sourceValue.eq("healthkit") && $0.kindValue.eq("workout")
-                        }
+                        .where { $0.hkUUID.eq(id) }
                         .delete()
                         .execute(db)
                 }

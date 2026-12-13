@@ -56,7 +56,7 @@ public final class HealthStore: Sendable {
             do {
                 syncEngine = try SyncEngine(
                     for: database,
-                    privateTables: Intake.self, Targets.self, Movement.self,
+                    privateTables: Intake.self, Targets.self, Movement.self, MovementTick.self,
                     containerIdentifier: cloudKitContainer,
                     startImmediately: false
                 )
@@ -121,22 +121,9 @@ public final class HealthStore: Sendable {
 
             try db.execute(sql: createIntakesTableSQL)
             try db.execute(sql: createTargetsTableSQL)
+            try db.execute(sql: createMovementsTableSQL)
+            try db.execute(sql: createMovementTicksTableSQL)
             try db.execute(sql: """
-                CREATE TABLE "movements" (
-                    "id" TEXT PRIMARY KEY NOT NULL ON CONFLICT REPLACE DEFAULT (uuid()),
-                    "timestamp" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    "kindValue" TEXT NOT NULL DEFAULT 'workout',
-                    "activity" TEXT NOT NULL DEFAULT '',
-                    "durationSeconds" REAL,
-                    "distanceMeters" REAL,
-                    "steps" INTEGER,
-                    "note" TEXT,
-                    "sourceValue" TEXT NOT NULL DEFAULT 'manual',
-                    "hkUUID" TEXT
-                ) STRICT;
-                CREATE INDEX "movements_timestamp" ON "movements" ("timestamp");
-                CREATE INDEX "movements_hkUUID" ON "movements" ("hkUUID");
-
                 CREATE TABLE "appleHealthImportProgress" (
                     "kind" TEXT PRIMARY KEY NOT NULL,
                     "startDate" TEXT NOT NULL,
