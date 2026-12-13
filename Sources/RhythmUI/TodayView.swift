@@ -242,16 +242,6 @@ struct TodayView: View {
         }
     }
 
-    private func formattedFastDuration(_ interval: TimeInterval) -> String {
-        let totalMinutes = max(0, Int(interval / 60))
-        let hours = totalMinutes / 60
-        let minutes = totalMinutes % 60
-        if hours == 0 {
-            return "\(minutes)m"
-        }
-        return minutes == 0 ? "\(hours)h" : "\(hours)h \(minutes)m"
-    }
-
     private func observeCurrentFast() async {
         do {
             for try await update in store.currentFastUpdates(asOf: date) {

@@ -6,7 +6,6 @@ struct LogUrgeView: View {
     @Environment(\.dismiss) private var dismiss
     let store: HealthStore
     let title: String
-    let isEditing: Bool
     let onRequestDelete: (() -> Void)?
     let onSaved: (() -> Void)?
 
@@ -26,7 +25,6 @@ struct LogUrgeView: View {
     ) {
         self.store = store
         self.title = title
-        self.isEditing = prefill != nil
         self.onRequestDelete = onRequestDelete
         self.onSaved = onSaved
         let initial = prefill ?? Urge(occurredAt: occurredAt)
@@ -248,7 +246,7 @@ struct LogUrgeView: View {
     private func handleSave() {
         var urge = draft
         urge.cravedFood = cravedFoodText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !isEditing && urge.outcome == .ateSomething {
+        if urge.linkedIntakeID == nil && urge.outcome == .ateSomething {
             pendingLinkedIntakeUrge = urge
             return
         }

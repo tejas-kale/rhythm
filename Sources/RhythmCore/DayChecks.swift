@@ -36,7 +36,7 @@ public struct DayChecks: Identifiable, Equatable, Sendable {
 
     public func needsFastingBackfillCue(asOf date: Date) -> Bool {
         guard let fastingWindow else { return true }
-        return !fastingWindow.isManual && fastingWindow.isCapped(asOf: date)
+        return fastingWindow.isCapped(asOf: date)
     }
 }
 
@@ -145,7 +145,7 @@ extension HealthStore {
         let fastingCheck: DayCheckState
         if count == 0 {
             fastingCheck = .unlogged
-        } else if let window, !window.isLive, window.isManual || !window.isCapped(asOf: asOf) {
+        } else if let window, !window.isLive, !window.isCapped(asOf: asOf) {
             fastingCheck = window.duration(asOf: asOf) >= Double(targets.fastingPassHours) * 3_600 ? .pass : .fail
         } else {
             fastingCheck = .unlogged

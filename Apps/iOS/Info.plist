@@ -19,7 +19,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Read activity, body measurements and State of Mind from Apple Health to show them in your journal.</string>
+	<string>Read workouts from Apple Health to track your weekly Movement.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Rhythm does not write or change data in Apple Health.</string>
 	<key>RhythmCloudKitContainer</key>

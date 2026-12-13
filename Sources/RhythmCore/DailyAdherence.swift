@@ -10,7 +10,6 @@ public struct FastingWindow: Equatable, Sendable {
     public let day: Date
     public let startedAt: Date
     public let endedAt: Date?
-    public let isManual: Bool
 
     public var isLive: Bool { endedAt == nil }
 
@@ -61,9 +60,9 @@ extension HealthStore {
     ) -> FastingWindow? {
         guard let last = previousIntakes.last else { return nil }
         if let first = intakes.first {
-            return FastingWindow(day: day.start, startedAt: last.occurredAt, endedAt: first.occurredAt, isManual: false)
+            return FastingWindow(day: day.start, startedAt: last.occurredAt, endedAt: first.occurredAt)
         }
         guard day.start <= asOf, asOf < day.end else { return nil }
-        return FastingWindow(day: day.start, startedAt: last.occurredAt, endedAt: nil, isManual: false)
+        return FastingWindow(day: day.start, startedAt: last.occurredAt, endedAt: nil)
     }
 }

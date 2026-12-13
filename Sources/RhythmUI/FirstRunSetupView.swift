@@ -7,15 +7,24 @@ internal enum SetupCompletion {
         #if DEBUG
         if let testStore = ProcessInfo.processInfo.environment["RHYTHM_TEST_STORE"],
            UUID(uuidString: testStore) != nil {
-            return "healthTracker.onboardingCompleted.\(testStore)"
+            return "rhythm.v2.setupCompleted.\(testStore)"
         }
         #endif
-        return "healthTracker.onboardingCompleted"
+        return "rhythm.v2.setupCompleted"
     }
 
     static var skipForTesting: Bool {
         #if DEBUG
         ProcessInfo.processInfo.environment["RHYTHM_SKIP_SETUP"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    static var isTesting: Bool {
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        return env["RHYTHM_SKIP_SETUP"] == "1" || env["RHYTHM_TEST_STORE"] != nil
         #else
         false
         #endif
@@ -26,13 +35,7 @@ struct FirstRunSetupView: View {
     let store: HealthStore
     let finish: () -> Void
 
-    @State private var minIntakes = Targets.defaultMinIntakesPerDay
-    @State private var maxIntakes = Targets.defaultMaxIntakesPerDay
-    @State private var fastingPassHours = Targets.defaultFastingPassHours
-    @State private var fastingStretchHours = Targets.defaultFastingStretchHours
-    @State private var weeklyHomeWorkouts = Targets.defaultWeeklyHomeWorkouts
-    @State private var weeklyBriskWalks = Targets.defaultWeeklyBriskWalks
-    @State private var portionRule = ""
+    @State private var draft = TargetsDraft(from: .defaults())
     @State private var error: String?
     #if os(iOS)
     @State private var appleHealth = AppleHealthAccess.shared
@@ -42,26 +45,7 @@ struct FirstRunSetupView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Eating rhythm") {
-                    Stepper("Minimum Intakes: \(minIntakes)", value: $minIntakes, in: 1...maxIntakes)
-                    Stepper("Maximum Intakes: \(maxIntakes)", value: $maxIntakes, in: minIntakes...10)
-                    Stepper("Fasting Window pass: \(fastingPassHours) h", value: $fastingPassHours, in: 8...fastingStretchHours)
-                    Stepper("Fasting Window stretch: \(fastingStretchHours) h", value: $fastingStretchHours, in: fastingPassHours...24)
-                }
-
-                Section {
-                    TextField("e.g. One normal plate, no seconds", text: $portionRule)
-                        .accessibilityIdentifier("setup-portion-rule")
-                } header: {
-                    Text("Portion Rule")
-                } footer: {
-                    Text("Shown next to the Portion Rating buttons whenever you log eating.")
-                }
-
-                Section("Weekly Movement") {
-                    Stepper("Home Workouts: \(weeklyHomeWorkouts)", value: $weeklyHomeWorkouts, in: 0...14)
-                    Stepper("Brisk Walks: \(weeklyBriskWalks)", value: $weeklyBriskWalks, in: 0...14)
-                }
+                TargetsFormSections(draft: $draft, identifierPrefix: "setup")
 
                 #if os(iOS)
                 Section("Apple Health") {
@@ -113,16 +97,19 @@ struct FirstRunSetupView: View {
         let now = Date()
         do {
             try store.updateTargets(
-                minIntakesPerDay: minIntakes,
-                maxIntakesPerDay: maxIntakes,
-                fastingPassHours: fastingPassHours,
-                fastingStretchHours: fastingStretchHours,
-                weeklyHomeWorkouts: weeklyHomeWorkouts,
-                weeklyBriskWalks: weeklyBriskWalks,
-                portionRule: portionRule,
+                minIntakesPerDay: draft.minIntakes,
+                maxIntakesPerDay: draft.maxIntakes,
+                fastingPassHours: draft.fastingPassHours,
+                fastingStretchHours: draft.fastingStretchHours,
+                weeklyHomeWorkouts: draft.weeklyHomeWorkouts,
+                weeklyBriskWalks: draft.weeklyBriskWalks,
+                portionRule: draft.portionRule,
                 effectiveFrom: now,
                 createdAt: now
             )
+            #if os(iOS)
+            requestEveningReminderAuthorizationIfNeeded()
+            #endif
             finish()
         } catch {
             self.error = "Your Targets couldn’t be saved. Try again."
@@ -130,6 +117,17 @@ struct FirstRunSetupView: View {
     }
 
     #if os(iOS)
+    private func requestEveningReminderAuthorizationIfNeeded() {
+        guard !SetupCompletion.isTesting else { return }
+        let nudges = NudgeCoordinator.shared
+        guard nudges.preferences.isEnabled else { return }
+        Task {
+            await nudges.refreshAuthorization()
+            guard nudges.authorization == .notDetermined else { return }
+            try? await nudges.requestAuthorization()
+        }
+    }
+
     private func requestHealthAccess() {
         requestingAccess = true
         Task {

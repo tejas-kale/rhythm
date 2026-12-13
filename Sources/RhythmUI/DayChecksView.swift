@@ -55,7 +55,7 @@ struct DayChecksCard: View {
             value: fastingValueText,
             status: fastingStatusText,
             detail: "\(checks.targets.fastingPassHours)h / \(checks.targets.fastingStretchHours)h stretch",
-            tint: fastingTint,
+            tint: checks.fastingCheck.tint(for: colorScheme),
             identifier: "day-check-fasting"
         )
     }
@@ -66,7 +66,7 @@ struct DayChecksCard: View {
             value: portionValueText,
             status: portionStatusText,
             detail: "No larger",
-            tint: portionTint,
+            tint: checks.portionCheck.tint(for: colorScheme),
             identifier: "day-check-portions"
         )
     }
@@ -123,7 +123,7 @@ struct DayChecksCard: View {
 
     private var fastingValueText: String {
         guard let window = checks.fastingWindow else { return "--" }
-        let formatted = Self.formattedDuration(window.duration(asOf: asOf))
+        let formatted = formattedFastDuration(window.duration(asOf: asOf))
         return window.isCapped(asOf: asOf) ? "\(formatted)+" : formatted
     }
 
@@ -132,14 +132,6 @@ struct DayChecksCard: View {
         case .unlogged: "Unlogged"
         case .pass: checks.reachedFastingStretch ? "Stretch" : "Pass"
         case .fail: "Fail"
-        }
-    }
-
-    private var fastingTint: Color {
-        switch checks.fastingCheck {
-        case .unlogged: .secondary
-        case .pass: JournalPalette.sage(colorScheme)
-        case .fail: .red
         }
     }
 
@@ -157,23 +149,5 @@ struct DayChecksCard: View {
         case .pass: "Pass"
         case .fail: "Fail"
         }
-    }
-
-    private var portionTint: Color {
-        switch checks.portionCheck {
-        case .unlogged: .secondary
-        case .pass: JournalPalette.sage(colorScheme)
-        case .fail: .red
-        }
-    }
-
-    private static func formattedDuration(_ interval: TimeInterval) -> String {
-        let totalMinutes = max(0, Int(interval / 60))
-        let hours = totalMinutes / 60
-        let minutes = totalMinutes % 60
-        if hours == 0 {
-            return "\(minutes)m"
-        }
-        return minutes == 0 ? "\(hours)h" : "\(hours)h \(minutes)m"
     }
 }

@@ -11,9 +11,6 @@ struct MacSettingsView: View {
 
     var body: some View {
         TabView {
-            Tab("Targets", systemImage: "target") {
-                TargetsSettingsView(store: store)
-            }
             Tab("Data & Backup", systemImage: "externaldrive") {
                 DataBackupSettingsView(store: store)
             }
@@ -38,7 +35,12 @@ struct RhythmSettingsView: View {
 
     var body: some View {
         Form {
-            TargetsFormSections(draft: $draft, savedToday: savedToday)
+            TargetsFormSections(
+                draft: $draft,
+                eatingRhythmFooter: savedToday
+                    ? "Saved from today onward. Past days keep the Targets they were judged against."
+                    : "Changes apply from today onward. Past days keep the Targets they were judged against."
+            )
 
             Section("On this device") {
                 NavigationLink {
@@ -229,81 +231,7 @@ private struct AppleHealthSettingsView: View {
 }
 #endif
 
-#if os(macOS)
-private struct TargetsSettingsView: View {
-    let store: HealthStore
-
-    @State private var loaded = TargetsDraft(from: .defaults())
-    @State private var draft = TargetsDraft(from: .defaults())
-    @State private var savedToday = false
-    @State private var saveError: String?
-
-    private var hasChanges: Bool {
-        draft.normalized != loaded.normalized
-    }
-
-    var body: some View {
-        Form {
-            TargetsFormSections(draft: $draft, savedToday: savedToday)
-
-            Section {
-                HStack {
-                    if let saveError {
-                        Text(saveError)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Save Targets", action: saveTargets)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!hasChanges)
-                        .accessibilityIdentifier("settings-save-targets")
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .task {
-            loadTargets()
-        }
-        .onChange(of: draft) { _, _ in
-            if hasChanges { savedToday = false }
-        }
-    }
-
-    private func loadTargets() {
-        let current = (try? store.targets(for: Date())) ?? .defaults()
-        let currentDraft = TargetsDraft(from: current)
-        loaded = currentDraft
-        draft = currentDraft
-    }
-
-    private func saveTargets() {
-        let now = Date()
-        saveError = nil
-        do {
-            let saved = try store.updateTargets(
-                minIntakesPerDay: draft.minIntakes,
-                maxIntakesPerDay: draft.maxIntakes,
-                fastingPassHours: draft.fastingPassHours,
-                fastingStretchHours: draft.fastingStretchHours,
-                weeklyHomeWorkouts: draft.weeklyHomeWorkouts,
-                weeklyBriskWalks: draft.weeklyBriskWalks,
-                portionRule: draft.portionRule,
-                effectiveFrom: now,
-                createdAt: now
-            )
-            let savedDraft = TargetsDraft(from: saved)
-            loaded = savedDraft
-            draft = savedDraft
-            savedToday = true
-        } catch {
-            saveError = "Your Targets couldn’t be saved. Try again."
-        }
-    }
-}
-#endif
-
-private struct TargetsDraft: Equatable {
+struct TargetsDraft: Equatable {
     var minIntakes: Int
     var maxIntakes: Int
     var fastingPassHours: Int
@@ -333,33 +261,32 @@ private struct TargetsDraft: Equatable {
     }
 }
 
-private struct TargetsFormSections: View {
+struct TargetsFormSections: View {
     @Binding var draft: TargetsDraft
-    let savedToday: Bool
+    var eatingRhythmFooter: String? = nil
+    var identifierPrefix: String = "settings"
 
     var body: some View {
         Section {
             Stepper("Minimum Intakes: \(draft.minIntakes)", value: $draft.minIntakes, in: 1...draft.maxIntakes)
-                .accessibilityIdentifier("settings-min-intakes")
+                .accessibilityIdentifier("\(identifierPrefix)-min-intakes")
             Stepper("Maximum Intakes: \(draft.maxIntakes)", value: $draft.maxIntakes, in: draft.minIntakes...10)
-                .accessibilityIdentifier("settings-max-intakes")
+                .accessibilityIdentifier("\(identifierPrefix)-max-intakes")
             Stepper("Fasting Window pass: \(draft.fastingPassHours) h", value: $draft.fastingPassHours, in: 8...draft.fastingStretchHours)
-                .accessibilityIdentifier("settings-fasting-pass")
+                .accessibilityIdentifier("\(identifierPrefix)-fasting-pass")
             Stepper("Fasting Window stretch: \(draft.fastingStretchHours) h", value: $draft.fastingStretchHours, in: draft.fastingPassHours...24)
-                .accessibilityIdentifier("settings-fasting-stretch")
+                .accessibilityIdentifier("\(identifierPrefix)-fasting-stretch")
         } header: {
             Text("Eating rhythm")
         } footer: {
-            Text(
-                savedToday
-                    ? "Saved from today onward. Past days keep the Targets they were judged against."
-                    : "Changes apply from today onward. Past days keep the Targets they were judged against."
-            )
+            if let eatingRhythmFooter {
+                Text(eatingRhythmFooter)
+            }
         }
 
         Section {
             TextField("e.g. One normal plate, no seconds", text: $draft.portionRule)
-                .accessibilityIdentifier("settings-portion-rule")
+                .accessibilityIdentifier("\(identifierPrefix)-portion-rule")
         } header: {
             Text("Portion Rule")
         } footer: {
@@ -368,9 +295,9 @@ private struct TargetsFormSections: View {
 
         Section("Weekly Movement") {
             Stepper("Home Workouts: \(draft.weeklyHomeWorkouts)", value: $draft.weeklyHomeWorkouts, in: 0...14)
-                .accessibilityIdentifier("settings-home-workouts")
+                .accessibilityIdentifier("\(identifierPrefix)-home-workouts")
             Stepper("Brisk Walks: \(draft.weeklyBriskWalks)", value: $draft.weeklyBriskWalks, in: 0...14)
-                .accessibilityIdentifier("settings-brisk-walks")
+                .accessibilityIdentifier("\(identifierPrefix)-brisk-walks")
         }
     }
 }

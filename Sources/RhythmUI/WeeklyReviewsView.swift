@@ -210,7 +210,7 @@ struct WeeklyReviewDetailView: View {
                             .monospacedDigit()
                         Text(fastingStatusText(entry))
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(fastingStatusTint(entry))
+                            .foregroundStyle(entry.check.tint(for: colorScheme))
                             .frame(width: 66, alignment: .trailing)
                     }
                 }
@@ -424,14 +424,6 @@ struct WeeklyReviewDetailView: View {
         case .pass: return entry.reachedStretch ? "Stretch" : "Pass"
         case .fail: return "Fail"
         case .unlogged: return "Unlogged"
-        }
-    }
-
-    private func fastingStatusTint(_ entry: DailyFastingSummary) -> Color {
-        switch entry.check {
-        case .pass: JournalPalette.sage(colorScheme)
-        case .fail: .red
-        case .unlogged: .secondary
         }
     }
 
