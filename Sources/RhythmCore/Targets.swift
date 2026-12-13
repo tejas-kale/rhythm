@@ -88,6 +88,34 @@ extension HealthStore {
         }
     }
 
+    @discardableResult
+    public func updateTargets(
+        minIntakesPerDay: Int,
+        maxIntakesPerDay: Int,
+        fastingPassHours: Int,
+        fastingStretchHours: Int,
+        weeklyHomeWorkouts: Int,
+        weeklyBriskWalks: Int,
+        portionRule: String,
+        effectiveFrom date: Date = Date(),
+        calendar: Calendar = .current,
+        createdAt: Date = Date()
+    ) throws -> Targets {
+        let targets = Targets(
+            effectiveFromDay: calendar.civilDayKey(for: date),
+            minIntakesPerDay: minIntakesPerDay,
+            maxIntakesPerDay: maxIntakesPerDay,
+            fastingPassHours: fastingPassHours,
+            fastingStretchHours: fastingStretchHours,
+            weeklyHomeWorkouts: weeklyHomeWorkouts,
+            weeklyBriskWalks: weeklyBriskWalks,
+            portionRule: portionRule.trimmingCharacters(in: .whitespacesAndNewlines),
+            createdAt: createdAt
+        )
+        try saveTargets(targets)
+        return targets
+    }
+
     public func targets(for date: Date = Date(), calendar: Calendar = .current) throws -> Targets {
         let dayKey = calendar.civilDayKey(for: date)
         return try targets(forDayKey: dayKey)
