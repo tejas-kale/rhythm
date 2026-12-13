@@ -108,12 +108,11 @@ public final class AppleHealthAccess {
                 .workout($0)
             }, batch: { workouts in
                 .workouts(workouts.map { workout in
-                    Movement(
-                        id: workout.uuid, timestamp: workout.startDate,
-                        activity: workout.workoutActivityType.journalName,
+                    AppleHealthWorkoutSample(
+                        id: workout.uuid,
+                        startedAt: workout.startDate,
                         durationSeconds: workout.duration,
-                        distanceMeters: workout.totalDistance?.doubleValue(for: .meter()),
-                        source: .healthkit, hkUUID: workout.uuid
+                        activityType: workout.workoutActivityType.rhythmWorkoutType
                     )
                 })
             })
@@ -168,26 +167,16 @@ public final class AppleHealthAccess {
 }
 
 private extension HKWorkoutActivityType {
-    var journalName: String {
+    var rhythmWorkoutType: AppleHealthWorkoutType {
         switch self {
-        case .walking: "Walking"
-        case .running: "Running"
-        case .cycling: "Cycling"
-        case .traditionalStrengthTraining, .functionalStrengthTraining: "Resistance training"
-        case .swimming: "Swimming"
-        case .hiking: "Hiking"
-        case .yoga: "Yoga"
-        case .pilates: "Pilates"
-        case .rowing: "Rowing"
-        case .elliptical: "Elliptical"
-        case .dance: "Dance"
-        case .highIntensityIntervalTraining: "High intensity interval training"
-        case .crossTraining: "Cross-training"
-        case .tennis: "Tennis"
-        case .soccer: "Football"
-        case .basketball: "Basketball"
-        case .golf: "Golf"
-        default: "Workout"
+        case .traditionalStrengthTraining: .traditionalStrengthTraining
+        case .functionalStrengthTraining: .functionalStrengthTraining
+        case .highIntensityIntervalTraining: .highIntensityIntervalTraining
+        case .coreTraining: .coreTraining
+        case .yoga: .yoga
+        case .pilates: .pilates
+        case .walking: .walking
+        default: .other
         }
     }
 }

@@ -120,6 +120,7 @@ private struct JournalNavigation: View {
     let store: HealthStore
 
     @State private var isLogging = false
+    @State private var isLoggingUrge = false
     @State private var syncFailed = false
     @AppStorage(SetupCompletion.key) private var setupCompleted = false
     @State private var tab: JournalDestination = .today
@@ -141,6 +142,11 @@ private struct JournalNavigation: View {
             .sheet(isPresented: $isLogging) {
                 NavigationStack {
                     ManualIntakeView(store: store)
+                }
+            }
+            .sheet(isPresented: $isLoggingUrge) {
+                NavigationStack {
+                    LogUrgeView(store: store)
                 }
             }
             .task {
@@ -256,9 +262,12 @@ private struct JournalNavigation: View {
             TodayHeader()
             #endif
             TimelineView(.everyMinute) { context in
-                TodayView(store: store, date: context.date) {
-                    isLogging = true
-                }
+                TodayView(
+                    store: store,
+                    date: context.date,
+                    onLogEating: { isLogging = true },
+                    onLogUrge: { isLoggingUrge = true }
+                )
             }
         }
         #if os(iOS)
